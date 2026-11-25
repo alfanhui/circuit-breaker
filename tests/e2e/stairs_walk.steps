@@ -1,0 +1,28 @@
+# Walking up the corridor's stairs, shot back to back (~130 ms apart): the steps should stay whole
+# as you climb (the user, 2026-11-25: "The stairs clips out when walking up it"). As stairs_perf.steps:
+# a run to just short of the stairs' foot, then on up them without stopping
+wait_up
+wait 1.5
+keydown up
+wait 5.6
+shot sw_00
+shot sw_01
+shot sw_02
+shot sw_03
+shot sw_04
+shot sw_05
+shot sw_06
+shot sw_07
+shot sw_08
+shot sw_09
+shot sw_10
+shot sw_11
+shot sw_12
+shot sw_13
+shot sw_14
+shot sw_15
+shot sw_16
+shot sw_17
+shot sw_18
+shot sw_19
+keyup up

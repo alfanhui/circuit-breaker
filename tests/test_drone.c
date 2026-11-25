@@ -403,6 +403,139 @@ static void the_line_lights_the_roofs_under_it(void)
 	CHECK_EQ(0, drone_scan_lit(&d, towers, 1, lit));
 }
 
+/*
+ * The lit roofs as they were first worked out (2026-11-17), kept here as the reference: each roof
+ * under the line, then a line of sight from the sensor to its lit part's middle tested against
+ * every box. drone_scan_lit tests the lines of sight only against the boxes near enough to be in
+ * the way (2026-11-24: 1.9% of the master's frame at the CD block's hub); it must light the same
+ */
+static bool reference_line_clear(int sx, int sy, int sz, int ex, int ey, int ez, const drone_box *boxes, int box_count)
+{
+	const int dx = ex - sx, dy = ey - sy, dz = ez - sz;
+	const int x_min = dx < 0 ? ex : sx, x_max = dx < 0 ? sx : ex;
+	const int y_min = dy < 0 ? ey : sy, y_max = dy < 0 ? sy : ey;
+	const int z_low = dz < 0 ? ez : sz;
+
+	for (int b = 0; b < box_count; ++b)
+	{
+		const drone_box *box = &boxes[b];
+
+		if (box->x_max < x_min || box->x_min > x_max || box->y_max < y_min || box->y_min > y_max || box->top <= z_low)
+			continue;
+		for (int k = 1; k < (1 << DRONE_SIGHT_STEPS_SHIFT); ++k)
+		{
+			const int px = sx + ((dx * k) >> DRONE_SIGHT_STEPS_SHIFT);
+			const int py = sy + ((dy * k) >> DRONE_SIGHT_STEPS_SHIFT);
+			const int pz = sz + ((dz * k) >> DRONE_SIGHT_STEPS_SHIFT);
+
+			if (pz < box->top && px >= box->x_min && px <= box->x_max && py >= box->y_min && py <= box->y_max)
+				return false;
+		}
+	}
+	return true;
+}
+
+static int reference_scan_lit(const drone *d, const drone_box *boxes, int box_count, drone_box *lit)
+{
+	const int heading = drone_settled_heading(d);
+	drone_box line;
+	int sx, sy, sz, count = 0;
+
+	if (heading < 0)
+		return 0;
+	drone_scan_rect(d, heading, &line);
+	drone_sensor(d, &sx, &sy, &sz);
+	for (int b = 0; b < box_count && count < DRONE_LIT_MAX; ++b)
+	{
+		const drone_box *box = &boxes[b];
+		drone_box part;
+
+		if (box->x_max < line.x_min || box->x_min > line.x_max || box->y_max < line.y_min || box->y_min > line.y_max ||
+			box->top >= sz)
+			continue;
+		part.x_min = box->x_min > line.x_min ? box->x_min : line.x_min;
+		part.x_max = box->x_max < line.x_max ? box->x_max : line.x_max;
+		part.y_min = box->y_min > line.y_min ? box->y_min : line.y_min;
+		part.y_max = box->y_max < line.y_max ? box->y_max : line.y_max;
+		part.top = box->top;
+		if (!reference_line_clear(sx, sy, sz, (part.x_min + part.x_max) >> 1, (part.y_min + part.y_max) >> 1, part.top + 1,
+								  boxes, box_count))
+			continue;
+		lit[count++] = part;
+	}
+	return count;
+}
+
+// A small, repeatable random (no rand(): the same on every PC)
+static unsigned int scan_seed = 2024u;
+static int scan_random(int lo, int hi)
+{
+	scan_seed = scan_seed * 1103515245u + 12345u;
+	return lo + (int)((scan_seed >> 8) % (unsigned int)(hi - lo + 1));
+}
+
+/*
+ * Random cities as the game's (a 16 x 16 grid of towers, streets between, mixed heights), a drone
+ * over them facing each way, the scan line at every point of its sweep: the same roofs lit, the
+ * same parts, in the same order, as the reference above
+ */
+static void the_line_lights_the_same_roofs_as_before(void)
+{
+	static drone_box towers[256];
+	drone_box lit[DRONE_LIT_MAX], expected[DRONE_LIT_MAX];
+	int compared = 0, lit_total = 0;
+
+	for (int city = 0; city < 2000; ++city)
+	{
+		// (one city in ten dense, towers 60 to 100 apart: more than DRONE_NEAR_MAX near the line, so
+		// drone_scan_lit falls back to every box, and that path is compared too)
+		const bool dense = city % 10 == 0;
+		const int pitch = dense ? scan_random(60, 100) : scan_random(300, 700);
+		const int street = dense ? scan_random(10, 30) : scan_random(60, 250);
+		drone d;
+
+		for (int t = 0; t < 256; ++t)
+		{
+			const int col = t & 15, row = t >> 4;
+
+			const int origin = dense ? -800 : -4000;
+
+			towers[t].x_min = (short)(col * pitch + origin);
+			towers[t].x_max = (short)(col * pitch + origin + pitch - street);
+			towers[t].y_min = (short)(row * pitch + origin);
+			towers[t].y_max = (short)(row * pitch + origin + pitch - street);
+			towers[t].top = (short)scan_random(-600, 500);
+		}
+		drone_init(&d, high_west, 1, false, (unsigned int)city);
+		d.x = (short)(dense ? scan_random(-600, 600) : scan_random(-3500, 3500));
+		d.y = (short)(dense ? scan_random(-600, 600) : scan_random(-3500, 3500));
+		d.z = (short)scan_random(100, 900);
+		d.beam_z = (short)scan_random(-600, 400);
+		d.yaw = (unsigned short)(scan_random(0, 3) << 14);
+		d.scan = (unsigned char)scan_random(0, DRONE_SCAN_FRAMES - 1);
+		{
+			const int want = reference_scan_lit(&d, towers, 256, expected);
+			const int got = drone_scan_lit(&d, towers, 256, lit);
+
+			CHECK_EQ(want, got);
+			for (int i = 0; i < want && i < got; ++i)
+			{
+				CHECK_EQ(expected[i].x_min, lit[i].x_min);
+				CHECK_EQ(expected[i].x_max, lit[i].x_max);
+				CHECK_EQ(expected[i].y_min, lit[i].y_min);
+				CHECK_EQ(expected[i].y_max, lit[i].y_max);
+				CHECK_EQ(expected[i].top, lit[i].top);
+			}
+			compared++;
+			lit_total += want;
+		}
+	}
+	CHECK_EQ(2000, compared);
+	// (the cities do light roofs, 1894 in all: the test isn't comparing nothing with nothing. And 50
+	// of the 2000 fall back to every box: both paths compared, counted once with a probe, 2026-11-24)
+	CHECK(lit_total > 1000);
+}
+
 // A wide flat roof under everything, so the beam has somewhere to settle: 0 high
 static const drone_box ground = {-8000, 8000, -8000, 8000, 0};
 
@@ -554,4 +687,5 @@ void run_drone_tests(void)
 	settles_only_near_an_axis();
 	the_scan_line_sweeps_the_square();
 	the_line_lights_the_roofs_under_it();
+	the_line_lights_the_same_roofs_as_before();
 }

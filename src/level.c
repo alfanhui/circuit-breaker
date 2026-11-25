@@ -122,6 +122,10 @@ static jo_3d_mesh corridor_mesh;
 static int low_texture_id = 0;
 static int high_texture_id = 0;
 static int base_texture_id = 0;
+// The city towers' sides' piers (tools/make_deco.py; the pause menu's "City walls"), in two copies:
+// for a side listed upright and one lying (level_face_textured has why)
+static int piers_upright_texture_id = 0;
+static int piers_lying_texture_id = 0;
 
 static void skyline_load(void); // the city all round (below)
 
@@ -141,27 +145,42 @@ void load_arena_textures(void)
 	jo_3d_set_texture_subdivision_near_only(low_texture_id);
 	jo_3d_set_texture_subdivision_near_only(high_texture_id);
 	jo_3d_set_texture_subdivision_near_only(base_texture_id);
+	// The city's: 4 KB, and their near tiles (a tower's side beside you is as big as the arena's
+	// wall, and cut by jo the same way)
+	piers_upright_texture_id = jo_sprite_add_tga(JO_ROOT_DIR, "PIERS_U.TGA", JO_COLOR_Transparent);
+	piers_lying_texture_id = jo_sprite_add_tga(JO_ROOT_DIR, "PIERS_L.TGA", JO_COLOR_Transparent);
+	jo_3d_set_texture_subdivision_near_only(piers_upright_texture_id);
+	jo_3d_set_texture_subdivision_near_only(piers_lying_texture_id);
+}
+
+static void init_attribute(jo_3d_polygon_attribute *attribute, int texture_id)
+{
+	jo_3d_mesh setter; // jo's texture setter works on a mesh: point one at this one attribute
+
+	setter.data.attributes = attribute;
+	setter.data.polygon_count = 1;
+	// Same defaults as jo_3d_create_plane, so jo's texture setter behaves the same
+	JO_ZERO(attribute->sort);
+	JO_ZERO(attribute->draw_mode);
+	JO_ZERO(attribute->gouraud_table);
+	attribute->plane = JO_3D_DUAL_PLANE;
+	jo_3d_set_mesh_polygon_texture(&setter, texture_id, 0);
+	// Fog: VDP1 shades each corner by its own Gouraud colour (object_fog_vdp1.h)
+	if (object_fog_enabled)
+		attribute->draw_mode |= JO_VDP1_COLOR_CALC_GOURAUD;
 }
 
 static void init_attributes(jo_3d_polygon_attribute *attributes, int texture_id)
 {
-	jo_3d_mesh setter; // jo's texture setter works on a mesh: point one at the shared table
-
-	setter.data.attributes = attributes;
-	setter.data.polygon_count = STRIP_PIECES;
 	for (int j = 0; j < STRIP_PIECES; ++j)
-	{
-		// Same defaults as jo_3d_create_plane, so jo's texture setter behaves the same
-		JO_ZERO(attributes[j].sort);
-		JO_ZERO(attributes[j].draw_mode);
-		JO_ZERO(attributes[j].gouraud_table);
-		attributes[j].plane = JO_3D_DUAL_PLANE;
-		jo_3d_set_mesh_polygon_texture(&setter, texture_id, j);
-		// Fog: VDP1 shades each corner by its own Gouraud colour (object_fog_vdp1.h)
-		if (object_fog_enabled)
-			attributes[j].draw_mode |= JO_VDP1_COLOR_CALC_GOURAUD;
-	}
+		init_attribute(&attributes[j], texture_id);
 }
+
+/*
+ * The city towers' sides' piers, as attributes (grey_side_add): [lying]. Set up once, copied into
+ * each side's quads
+ */
+static jo_3d_polygon_attribute city_wall_attributes[2];
 
 static void init_strip(wall_strip *strip, jo_3d_polygon_attribute *attributes)
 {
@@ -187,6 +206,8 @@ void init_arena_walls(void)
 	init_attributes(low_attributes, low_texture_id);
 	init_attributes(high_attributes, high_texture_id);
 	init_attributes(base_attributes, base_texture_id);
+	init_attribute(&city_wall_attributes[0], piers_upright_texture_id);
+	init_attribute(&city_wall_attributes[1], piers_lying_texture_id);
 
 	for (int s = 0; s < 4; ++s)
 	{
@@ -1654,9 +1675,33 @@ static bool mirror_in_the_glass(world_point a, world_point b)
 		   high <= mirror_across_max + 2;
 }
 
+/*
+ * Freeze view (the pause menu; the user, 2026-11-25: "Is there a pause whats drawn and move about
+ * option"): paused, the debug camera flies free, and everything's drawn uncut (level_view_on off).
+ * With it on, what's drawn is still what your own view sent the frame you paused: the frustum's
+ * kept from then and everything's cut and left out by it, so flying round you see the faces your
+ * view costs, behind you and behind towers too, and where they're cut. The game's frozen while
+ * paused, so nothing it depends on moves
+ */
+static frustum frozen_view;
+static bool frozen_view_kept = false;
+
 void level_view_begin(const corridor *passage, bool free_camera)
 {
-	level_view_on = view_frustum(free_camera, &level_view);
+	if (!free_camera)
+	{
+		level_view_on = view_frustum(false, &level_view);
+		frozen_view_kept = level_view_on;
+		if (level_view_on)
+			frozen_view = level_view; // (a copy a frame: 252 bytes)
+	}
+	else if (frozen_view_kept && settings_on(&game_settings, SETTING_FREEZE_VIEW))
+	{
+		level_view = frozen_view;
+		level_view_on = true;
+	}
+	else
+		level_view_on = view_frustum(free_camera, &level_view);
 	portal.inside = portal.outside = false;
 	portal.planes = 0;
 	mirror_on = false;
@@ -2338,6 +2383,13 @@ typedef struct
 	jo_3d_polygon_attribute *attributes;
 	int point_count, quad_count;
 	int points_max, quads_max;
+	/*
+	 * The view its faces are cut to: JO_NULL, level_view. A landmark's faces are cut by one more
+	 * plane (landmark_ring_cut), in a copy of the view: level_view isn't changed while the slave
+	 * may be reading it (2026-11-24: the master had waited for the slave before the sky, ~16% of
+	 * its frame in the bank's middle, so that the cut could go into level_view itself)
+	 */
+	const frustum *view;
 } level_mesh;
 static level_mesh grey_out, glass_out;
 static jo_3d_mesh grey_mesh;
@@ -2351,6 +2403,7 @@ static void level_mesh_begin(level_mesh *m, jo_pos3D_fixed *points, jo_3d_polygo
 	m->point_count = m->quad_count = 0;
 	m->points_max = points_max;
 	m->quads_max = quads_max;
+	m->view = JO_NULL;
 }
 
 // How a face is fogged: not at all, by its colour (one level for it all, its nearest corner's: no
@@ -2386,8 +2439,23 @@ int level_fog_capped(int x, int y)
  * round, before it's cut. The cut keeps the order round, starting where it started, so a wide front
  * cut at the screen's edge still lies. Returns false if nothing of it was added
  */
-static bool level_face_add(level_mesh *m, const frustum_point *corners, int n, unsigned planes, jo_color colour, int fog,
-						   int sort, bool lie)
+/*
+ * A face with a texture (texture: the attribute to copy into its quads; JO_NULL, a flat colour).
+ * VDP1 has no UV coordinates: it stretches the whole texture over each quad, its top-left on the
+ * quad's first corner, its top-right on the second. So which corner comes first decides which way
+ * up the texture is. Two things here move the first corner:
+ *   - lie turns the corners (LB, LT, RT, RB becomes LT, RT, RB, LB): the texture turns a quarter.
+ *     The caller gives the copy of its texture for that (tools/make_deco.py: *_U and *_L)
+ *   - frustum_clip keeps the corners' order, but where corner 0 is cut off the list starts at
+ *     another one: a side cut by the screen's right edge came out B', LB, LT, T'. So a cut quad is
+ *     turned back to start at the corner nearest the first one asked for. A cut that leaves more
+ *     than 4 corners would be a fan of quads each with the whole texture: it's cut again without
+ *     the screen's top and bottom, or drawn in its flat colour (below)
+ * A textured face's fog is Gouraud at its corners (VDP1 ignores a textured quad's colour). Its
+ * colour is still what it's drawn in if it can't be drawn textured (below)
+ */
+static bool level_face_textured(level_mesh *m, const frustum_point *corners, int n, unsigned planes, jo_color colour,
+								int fog, int sort, bool lie, const jo_3d_polygon_attribute *texture)
 {
 	colour = mirror_colour(colour); // unchanged but in the mirror
 	frustum_point cut[FRUSTUM_POLY_MAX];
@@ -2406,11 +2474,53 @@ static bool level_face_add(level_mesh *m, const frustum_point *corners, int n, u
 		return false;
 	if (planes != 0)
 	{
-		n = frustum_clip(&level_view, planes, corners, n, cut);
+		const int asked = n;
+
+		n = frustum_clip(m->view != JO_NULL ? m->view : &level_view, planes, corners, n, cut);
 		p = cut;
+		/*
+		 * Textured, and cut into more than 4 corners: the screen's top or bottom crossed the
+		 * quad's top or foot partway along (a roof edge going off the screen), and the fan of
+		 * quads, each with the whole texture, leaned the piers over (2026-11-24). Or into 3: the
+		 * screen's bottom across a side's near end, dipping below the view, left a triangle under
+		 * the roof's edge with the whole texture on it, the piers lying along the edge (the user,
+		 * 2026-11-25: "Walking along a city wall causes the texture to rotate as you near the end
+		 * of the wall"; wall_along.steps, painted by path to find it). Cut again without the top
+		 * and bottom (left, right and near cut a wall upright: jo cuts what's left past VDP1's
+		 * reach, in tiles). Still not 4: drawn in the flat colour, whole or not at all
+		 */
+		if (texture != JO_NULL && n != 4 && n >= 3) // (under 3: nothing of it in view)
+		{
+			n = frustum_clip(m->view != JO_NULL ? m->view : &level_view, planes & ~(FRUSTUM_TOP_BOTTOM | (FRUSTUM_TOP_BOTTOM << 4)),
+							 corners, asked, cut);
+			if (n != 4)
+				texture = JO_NULL;
+		}
 	}
 	if (n < 3 || m->point_count + n > m->points_max || m->quad_count + (n - 1) / 2 > m->quads_max)
 		return false; // gone, or no room left: a face far off missing for a frame, not a crash
+	if (texture != JO_NULL && p == cut && n == 4)
+	{
+		// Start at the corner nearest the first asked for (each of a cut quad's 4 is on or near
+		// one of the original's: the distance along the axes is enough to tell which)
+		int best = 0, nearest = 0x7fffffff;
+
+		for (int k = 0; k < 4; ++k)
+		{
+			const int d = JO_ABS(cut[k].x - corners[0].x) + JO_ABS(cut[k].y - corners[0].y) + JO_ABS(cut[k].z - corners[0].z);
+
+			if (d < nearest)
+			{
+				nearest = d;
+				best = k;
+			}
+		}
+		for (int k = 0; k < 4; ++k)
+			turned[k] = cut[(k + best) & 3];
+		p = turned; // (corners may point at turned too, but it's done with: only p is read below)
+	}
+	if (texture != JO_NULL && fog != LEVEL_FOG_NONE)
+		fog = LEVEL_FOG_CORNERS;
 	if (fog != LEVEL_FOG_NONE && object_fog_enabled)
 	{
 		int nearest = 255;
@@ -2450,7 +2560,10 @@ static bool level_face_add(level_mesh *m, const frustum_point *corners, int n, u
 		q->vertices[1] = (unsigned short)(first + k);
 		q->vertices[2] = (unsigned short)(first + k + 1);
 		q->vertices[3] = (unsigned short)(first + last);
-		set_corridor_wall_attribute(a, colour);
+		if (texture != JO_NULL)
+			*a = *texture;
+		else
+			set_corridor_wall_attribute(a, colour);
 		a->sort = (unsigned char)((a->sort & ~3) | sort); // the sort is the low 2 bits (SKILLS.md)
 		if (fog == LEVEL_FOG_CORNERS)
 			object_fog_set_quad(a, levels[0], levels[k], levels[k + 1], levels[last]);
@@ -2458,6 +2571,13 @@ static bool level_face_add(level_mesh *m, const frustum_point *corners, int n, u
 	}
 	m->point_count += n;
 	return true;
+}
+
+// A face in a flat colour (level_face_textured, without a texture)
+static bool level_face_add(level_mesh *m, const frustum_point *corners, int n, unsigned planes, jo_color colour, int fog,
+						   int sort, bool lie)
+{
+	return level_face_textured(m, corners, n, planes, colour, fog, sort, lie, JO_NULL);
 }
 
 /*
@@ -2670,6 +2790,43 @@ int level_reach(int x, int y)
  * stand from 3000 below to far above you), and testing every tower and then every face against
  * them, twice a face, was most of the boxes' 50% of a frame at the CD block's hub (2026-11-13)
  */
+/*
+ * The orange along a textured tower's roof edge (the user, 2026-11-24: "Can you add some orange?
+ * Maybe around the roof edge?"): the top CITY_CORNICE of the side, a strip of its own in a flat
+ * colour. Not in the piers' texture: the side's top is trimmed to the screen's whenever the roof's
+ * edge is above it, and a line drawn at the texture's top would slide down the wall with the trim.
+ * The side stops under the strip, so the two never overlap (two faces in one plane flicker)
+ */
+#define CITY_CORNICE 20
+// Its orange, as 0-255 channels (city_cornice_colour fades it into the piers' body colour)
+#define CITY_CORNICE_R 255
+#define CITY_CORNICE_G 120
+#define CITY_CORNICE_B 24
+#define CITY_PIERS_BODY_R 8 // tools/make_deco.py's BODY
+#define CITY_PIERS_BODY_G 10
+#define CITY_PIERS_BODY_B 30
+/*
+ * Only on a side nearer than this. Every face costs the CPUs at 60 fps (clipped, transformed and
+ * sorted, ~0.8% of a frame each): within 2000 the strips were 29 faces more looking out from the CD
+ * block's hub (bench "hub q2" x12: cpu 108% to 131%, 9 frames late a view); within 1000, 2 more
+ * and no frame late. So it's the towers round you that have it. It doesn't pop in at the reach: its
+ * last CITY_CORNICE_FADE fades it from orange into the piers' body colour (512: a shift, no division)
+ */
+#define CITY_CORNICE_REACH 1000
+#define CITY_CORNICE_FADE 512
+
+static jo_color city_cornice_colour(int nearest)
+{
+	const int k = CITY_CORNICE_REACH - nearest; // 1 .. : how far inside the reach
+
+	if (k >= CITY_CORNICE_FADE)
+		return JO_COLOR_RGB(CITY_CORNICE_R, CITY_CORNICE_G, CITY_CORNICE_B);
+	// ASR: a signed shift by 9 is a libgcc call on the SH-2 (blue's difference is negative)
+	return JO_COLOR_RGB(CITY_PIERS_BODY_R + ASR((CITY_CORNICE_R - CITY_PIERS_BODY_R) * k, 9),
+						CITY_PIERS_BODY_G + ASR((CITY_CORNICE_G - CITY_PIERS_BODY_G) * k, 9),
+						CITY_PIERS_BODY_B + ASR((CITY_CORNICE_B - CITY_PIERS_BODY_B) * k, 9));
+}
+
 static void grey_side_add(level_mesh *m, int i, int which, bool along_x, int line, int from, int to, unsigned test, unsigned tall)
 {
 	const grey_box *b = &grey_boxes[i];
@@ -2679,13 +2836,37 @@ static void grey_side_add(level_mesh *m, int i, int which, bool along_x, int lin
 	// Each end's own top and foot (a city tower's: below): the `from` end's, and the `to` end's
 	int top_from, top_to, bottom_from, bottom_to;
 	unsigned planes = test | tall;
+	int side_nearest = 0x7fffffff; // its nearer end's distance (city_reach), for the orange strip
+	/*
+	 * A city tower's side's texture (the pause menu's "City walls": grey or piers). Not the
+	 * hubs': lit, a flat colour of their own, to be seen from afar. Nor the corridor's boxes
+	 */
+	const int walls = b->floor == CITY_GROUND && !b->lit ? settings_value(&game_settings, SETTING_CITY_WALLS) : CITY_WALLS_GREY;
+	const bool textured = walls != CITY_WALLS_GREY;
 
 	top_from = top_to = top;
 	bottom_from = bottom_to = bottom;
 	// A city tower's side that's partly behind a nearer, taller tower: only what shows of it
 	// (game/skyline.h, skyline_trim: this frame's hiders). Nothing left: not drawn
-	if (b->floor == CITY_GROUND && level_view_on && city_skyline.count > 0 && !skyline_trim(&city_skyline, along_x, line, &from, &to, top))
-		return;
+	if (b->floor == CITY_GROUND && level_view_on && city_skyline.count > 0)
+	{
+		int shown_from = from, shown_to = to;
+
+		if (!skyline_trim(&city_skyline, along_x, line, &shown_from, &shown_to, top))
+			return;
+		/*
+		 * Textured, it's drawn whole all the same: its texture is stretched over the quad, so a
+		 * side cut short along its length would have its piers squeezed into what's left, and
+		 * sliding along it as you walked. The tower in front is drawn after it (further first)
+		 * and covers the rest. Its top and foot are still trimmed below: the pattern's the same
+		 * all the way up (tools/make_deco.py), so those cuts don't show
+		 */
+		if (!textured)
+		{
+			from = shown_from;
+			to = shown_to;
+		}
+	}
 	if (b->floor == CITY_GROUND && level_view_on)
 	{
 		// Its further end from the eye: what's seen of it is within the slopes that far out
@@ -2695,6 +2876,7 @@ static void grey_side_add(level_mesh *m, int i, int which, bool along_x, int lin
 
 		if (reach * 2 <= nearest * 3 && city_slope_up < FRUSTUM_STEEP && city_slope_down > -FRUSTUM_STEEP)
 			planes = test; // trimmed, and not close: no top or bottom plane to mind
+		side_nearest = nearest;
 		if (!settings_on(&game_settings, SETTING_CITY_SIDES) && bottom < level_view.eye.z - 900)
 			bottom = level_view.eye.z - 900;
 		/*
@@ -2745,6 +2927,22 @@ static void grey_side_add(level_mesh *m, int i, int which, bool along_x, int lin
 		bottom = JO_MIN(bottom_from, bottom_to);
 		if (bottom_from >= top_from && bottom_to >= top_to)
 			return;
+		/*
+		 * Textured, an end cut to (nearly) nothing would bring every pier to a point there: VDP1
+		 * stretches the whole texture, so they'd fan out from it. A precaution: the fan filmed
+		 * on 2026-11-24 (a side beside the roof you stand on) turned out to be the screen's top
+		 * cutting the side into 5 corners (level_face_textured), and this didn't change it, but
+		 * a point would fan the same way. Then it's drawn square, from the lower foot to the higher top at
+		 * both ends, and what's in front covers the rest, as it did before these cuts. An end at
+		 * least a quarter of the other's height keeps its cut: the piers stay upright on a
+		 * trapezoid, only squeezed a little up and down, which a pattern the same all the way up
+		 * doesn't show
+		 */
+		if (textured && ((top_from - bottom_from) * 4 < top_to - bottom_to || (top_to - bottom_to) * 4 < top_from - bottom_from))
+		{
+			top_from = top_to = top;
+			bottom_from = bottom_to = bottom;
+		}
 	}
 	if (bottom >= top || grey_stairs_profiled(i, along_x, line))
 		return; // hidden all the way up (or below the depth they're drawn to), or the stairs' profile
@@ -2760,13 +2958,44 @@ static void grey_side_add(level_mesh *m, int i, int which, bool along_x, int lin
 		if (planes != 0)
 			planes = level_planes_rect(&low, &high, planes);
 	}
-	if (b->lit)
+	// The roof's edge in sight (its top not trimmed at either end), and near: its orange strip, the side under it
+	if (textured && side_nearest < CITY_CORNICE_REACH && top_from == b->height && top_to == b->height && bottom_from < b->height - CITY_CORNICE &&
+		bottom_to < b->height - CITY_CORNICE)
+	{
+		frustum_point strip[4] = {c[0], c[1], c[2], c[3]};
+
+		strip[0].z = strip[3].z = b->height - CITY_CORNICE; // LB, RB: the strip's foot
+		c[1].z = c[2].z = b->height - CITY_CORNICE;			// LT, RT: the side's top, under it
+		level_face_add(m, strip, 4, planes, city_cornice_colour(side_nearest), LEVEL_FOG_FLAT, JO_3D_SORT_CENTER, false);
+	}
+	if (textured)
+		colour = JO_COLOR_RGB(CITY_PIERS_BODY_R, CITY_PIERS_BODY_G, CITY_PIERS_BODY_B); // if it can't be textured
+	else if (b->lit)
 		colour = along_x ? HUB_SIDE_Y : HUB_SIDE_X;
 	else if (i & 1)
 		colour = along_x ? GREY_SIDE_Y_ALT : GREY_SIDE_X_ALT;
 	else
 		colour = along_x ? GREY_SIDE_Y : GREY_SIDE_X;
-	level_face_add(m, c, 4, planes, colour, LEVEL_FOG_FLAT, JO_3D_SORT_CENTER, level_view_on && level_side_lies(c));
+	{
+		const bool lie = level_view_on && level_side_lies(c);
+		/*
+		 * Textured: not cut along its length, by the near plane or the screen's left and right
+		 * (2026-11-24). VDP1 stretches the whole texture over what it's given, so a side beside you
+		 * cut at the near plane had all its piers squeezed into the part in front of you, and they
+		 * slid along with you as you walked. Given whole, as the arena's wall pieces are, VDP1 cuts it
+		 * at the screen pixel by pixel and the texture stays put; jo cuts a side reaching past its own
+		 * guard band, or behind you, into tiles, each with its own piece of the texture
+		 * (jo_3d_set_texture_subdivision_near_only, load_arena_textures). The top and bottom are
+		 * still cut here: they only cut its height, which the pattern doesn't show. Nor the portal's
+		 * planes, which keep the corridor's view to its window
+		 */
+		const unsigned side_planes = textured && planes != FRUSTUM_OUTSIDE
+										 ? planes & ~((1u << FRUSTUM_NEAR) | 0x6u | (0x6u << 4))
+										 : planes;
+
+		level_face_textured(m, c, 4, side_planes, colour, LEVEL_FOG_FLAT, JO_3D_SORT_CENTER, lie,
+							textured ? &city_wall_attributes[lie ? 1 : 0] : JO_NULL);
+	}
 }
 
 /*
@@ -3166,7 +3395,7 @@ static bool grey_block_lid(level_mesh *m, const grey_group *group, const frustum
  * part -1: every group. 0 or 1: a CPU's share (the user, 2026-11-19: "What next big hitter to
  * reduce late frames to 0?"). jo's PC sampler showed the slave CPU idle 62-87% of a frame in the
  * city while the master ran at 100-120%, most of it here and in what it calls. So the city's blocks
- * are split between them, every other one in order, each CPU into its own mesh (grey_slave_job).
+ * are split between them, three in four to the slave (below), each CPU into its own mesh (grey_slave_job).
  * Everything read here is set before the slave's job is queued and not changed until it's done
  * (main.c waits for it before the sky, whose ring cut changes level_view): the view, the hiders
  * (city_skyline), the floor hiding (stand_floor), the seen row, the boxes, the fog's tables, the
@@ -3174,7 +3403,6 @@ static bool grey_block_lid(level_mesh *m, const grey_group *group, const frustum
  * corridor's groups', and they're the master's
  */
 static const unsigned char *grey_frame_seen = JO_NULL;
-bool level_city_shared = false; // level.h
 static bool grey_frame_corridor_hidden = false;
 static unsigned char grey_frame_order[GREY_GROUPS];
 
@@ -3191,10 +3419,16 @@ static void grey_groups_draw(level_mesh *m, int part)
 		const grey_group *group = &grey_groups[g];
 		const bool city = group->first >= CORRIDOR_BOXES;
 
-		// Which CPU's (part): the corridor's groups the master's, the city's blocks turn about in
-		// nearest-first order (each CPU gets near ones and far ones alike). Before any test, so the
-		// share doesn't depend on what's seen
-		if (part >= 0 && (city ? (city_rank++ & 1) != part : part != 0))
+		/*
+		 * Which CPU's (part): the corridor's groups the master's, the city's blocks dealt out in
+		 * nearest-first order (each CPU gets near ones and far ones alike), three in four to the
+		 * slave (city_rank & 3: no division). Before any test, so the share doesn't depend on what's seen.
+		 * Half each at first; jo's PC sampler then showed the slave 77% idle in the bank's middle
+		 * (2026-11-24, 12 x bench "mid back") while the master ran at ~135%: its half took the
+		 * slave a tenth of a frame, and the master has the corridor, the hiders, the sky and
+		 * jo's sending besides
+		 */
+		if (part >= 0 && (city ? ((city_rank++ & 3) == 0 ? 0 : 1) != part : part != 0))
 			continue;
 		if (!city && corridor_hidden)
 			continue; // the corridor's boxes, from a roof that can't see into it
@@ -3512,7 +3746,6 @@ static void grey_boxes_add(void)
 	// the arena) all of them here, as before
 	if (GREY_ON_SLAVE && grey_slave_meshes != JO_NULL && level_view_on && view_is_on_foot() && portal.outside && !mirror_shade)
 	{
-		level_city_shared = true; // (main.c waits for it before the sky: level.h)
 		slave_draw_job(grey_slave_job);
 		grey_groups_draw(&grey_out, 0);
 	}
@@ -3614,7 +3847,6 @@ static void corridor_walls_add(const corridor *passage)
 
 void draw_corridor_boxes(const corridor *passage, const wall_clip_camera *camera)
 {
-	level_city_shared = false; // (set again below if the slave takes a share this frame)
 	(void)camera; // cut to level_view, this frame's planes (level_view_begin)
 	if (passage == JO_NULL || !passage->open || corridor_meshes == JO_NULL)
 		return;
@@ -4511,7 +4743,7 @@ static bool sky_hidden(const frustum_point *c, int n)
 // (and by any more planes: extra, their bits; a landmark's cut by the city's ring, landmark_ring_cut)
 static void sky_face_sorted(level_mesh *m, const frustum_point *c, jo_color colour, unsigned extra, int sort)
 {
-	const unsigned crossed = frustum_classify(&level_view, c, 4, FRUSTUM_SCREEN | extra);
+	const unsigned crossed = frustum_classify(m->view != JO_NULL ? m->view : &level_view, c, 4, FRUSTUM_SCREEN | extra);
 
 	if (crossed == FRUSTUM_OUTSIDE || sky_hidden(c, 4))
 		return;
@@ -4794,12 +5026,12 @@ static int ease_to(int now, int to)
  * from you to the landmark's foot crosses, in front of you (cross products' signs, multiplies
  * only: under 2^15 each side, inside 32 bits). Not if the landmark's on your side of that strip:
  * it's nearer than the ring, stood in the city.
- * Returns the plane's bit, to cut with (level_view's count must be put back after: _end), or 0.
- * The plane goes in the portal's first slot: out in the city the doorway's planes take the rest,
- * and the sky doesn't use them; that slot's kept and put back
+ * Returns the plane's bit, to cut with, or 0. The plane goes in a copy of the view (landmark_view),
+ * in the portal's first slot (the sky doesn't use the doorway's planes); the landmark's mesh is cut
+ * to that copy until landmark_ring_cut_end. level_view itself isn't changed: the slave may be
+ * reading it, building its share of the city (grey_slave_job)
  */
-static frustum_plane ring_cut_kept;
-static int ring_cut_count;
+static frustum landmark_view;
 
 static unsigned landmark_ring_cut(int fx, int fy, int height, bool in_front_too)
 {
@@ -4831,27 +5063,19 @@ static unsigned landmark_ring_cut(int fx, int fy, int height, bool in_front_too)
 			const frustum_point above = {(x0 + x1) >> 1, (y0 + y1) >> 1, height + 1000}; // the side kept
 			unsigned bit;
 
-			ring_cut_count = level_view.count;
-			ring_cut_kept = level_view.planes[FRUSTUM_PORTAL_FIRST];
-			level_view.count = FRUSTUM_PORTAL_FIRST;
-			bit = frustum_add_edge(&level_view, a, b, above);
-			if (bit == 0)
-			{
-				level_view.count = ring_cut_count;
-				level_view.planes[FRUSTUM_PORTAL_FIRST] = ring_cut_kept;
-			}
+			landmark_view = level_view; // (a copy: ~220 bytes, once per landmark in view)
+			landmark_view.count = FRUSTUM_PORTAL_FIRST;
+			bit = frustum_add_edge(&landmark_view, a, b, above);
 			return bit;
 		}
 	}
 	return 0;
 }
 
-static void landmark_ring_cut_end(unsigned bit)
+// The landmark's mesh back to level_view
+static void landmark_ring_cut_end(level_mesh *m)
 {
-	if (bit == 0)
-		return;
-	level_view.planes[FRUSTUM_PORTAL_FIRST] = ring_cut_kept;
-	level_view.count = ring_cut_count;
+	m->view = JO_NULL;
 }
 
 /*
@@ -5007,6 +5231,9 @@ static void landmarks_add(level_mesh *m, int side, int slide_out, int slide_acro
 			// draws far to near, and it's nearer), so only what rises over them is drawn
 			const unsigned cut = landmark_ring_cut(fx, fy, behind ? sky_ring.foot : sky_ring.top, !behind);
 
+			if (cut != 0)
+				m->view = &landmark_view;
+
 			for (int s = 0; s < count; ++s)
 			{
 				frustum_point c[4];
@@ -5024,7 +5251,7 @@ static void landmarks_add(level_mesh *m, int side, int slide_out, int slide_acro
 				// the sound landmark drawn over the skyline)
 				sky_face_sorted(m, c, (jo_color)shapes[s].colour, cut, JO_3D_SORT_MAX);
 			}
-			landmark_ring_cut_end(cut);
+			landmark_ring_cut_end(m);
 		}
 	}
 }
@@ -5398,15 +5625,23 @@ static jo_3d_polygon scan_polygons[SCAN_QUADS];
 static jo_3d_polygon_attribute scan_attributes[SCAN_QUADS];
 static jo_3d_mesh scan_mesh;
 
-// A line from a to b, cut to the view's planes in `planes`: false if none of it's in view
+/*
+ * A line from a to b, cut to the view's planes in `planes`: false if none of it's in view. Only the
+ * planes the whole beam crosses are passed (level_beam_draw): most frames none, and there's nothing
+ * to work out. The planes' bits are walked with a bit moved on by one (bit <<= 1), not made as
+ * 1 << i: a shift by a variable count is a library call on the SH-2 (frustum.c has the same)
+ */
 static bool scan_line_cut(frustum_point *a, frustum_point *b, unsigned planes)
 {
-	for (int i = 0; i < FRUSTUM_PLANES_MAX; ++i)
+	unsigned bit = 1;
+
+	for (int i = 0; planes != 0; ++i, bit <<= 1)
 	{
 		int da, db;
 
-		if (!(planes & (1u << i)))
+		if (!(planes & bit))
 			continue;
+		planes &= ~bit; // (the loop ends after the last plane asked for)
 		da = frustum_distance(&level_view, i, *a);
 		db = frustum_distance(&level_view, i, *b);
 		if (da < 0 && db < 0)
@@ -5432,12 +5667,12 @@ static bool scan_line_cut(frustum_point *a, frustum_point *b, unsigned planes)
 	return true;
 }
 
-static void scan_line_add(level_mesh *m, frustum_point a, frustum_point b, jo_color colour)
+static void scan_line_add(level_mesh *m, frustum_point a, frustum_point b, unsigned planes, jo_color colour)
 {
 	jo_3d_polygon *q;
 	jo_3d_polygon_attribute *at;
 
-	if (m->point_count + 2 > m->points_max || m->quad_count + 1 > m->quads_max || !scan_line_cut(&a, &b, FRUSTUM_SCREEN))
+	if (m->point_count + 2 > m->points_max || m->quad_count + 1 > m->quads_max || !scan_line_cut(&a, &b, planes))
 		return;
 	m->points[m->point_count].x = jo_int2fixed(a.x);
 	m->points[m->point_count].y = jo_int2fixed(a.y);
@@ -5499,6 +5734,11 @@ void level_beam_draw(const drone_beam *beam, jo_color sheet, jo_color edge)
 
 		if (!(facing & (1u << k)))
 			continue;
+		/*
+		 * Cut to the screen's edges, not left for VDP1 past them as the city's faces are: tried
+		 * (2026-11-24), a see-through side a little over the edge, its screen door walked off the
+		 * screen too, took VDP1's overruns at the CD block's hub from 19 to 148 (12 x "hub q0")
+		 */
 		crossed = frustum_classify(&level_view, triangle, 3, FRUSTUM_SCREEN);
 		first = m.quad_count;
 		/*
@@ -5517,10 +5757,31 @@ void level_beam_draw(const drone_beam *beam, jo_color sheet, jo_color edge)
 	// Its edges, solid, every one (seen through the sides, the glass's): the four rays from the
 	// sensor, and the square round the base. Fogged as the drone is, by where its sensor is
 	edge = object_fog_flat_colour(edge, level_fog_capped(apex.x, apex.y));
-	for (int k = 0; k < 4; ++k)
 	{
-		scan_line_add(&m, apex, base[k], edge);
-		scan_line_add(&m, base[k], base[(k + 1) & 3], edge);
+		/*
+		 * The planes the whole beam crosses, once (its five corners: every edge lies between two of
+		 * them, so it can't cross a plane they don't). Before, each of the 8 edges was tested against
+		 * all five planes at both ends: 2.8% of the master's frame at the CD block's hub with a drone
+		 * in view (the PC sampler, 2026-11-24). Wholly in view, no edge is cut at all
+		 */
+		const frustum_point corners[5] = {apex, base[0], base[1], base[2], base[3]};
+		const unsigned edges = frustum_classify(&level_view, corners, 5, FRUSTUM_SCREEN);
+
+		/*
+		 * 8 lines, each its own polygon for jo: they were 123 of 359 late frames at the CD block's hub
+		 * (12 x "hub q0", 2026-11-24). Tried: cut to the guard band, not the screen (no change: it's
+		 * the polygons, not the cutting); 3 polylines (VDP1's closed outlines of 4 corners: the base's
+		 * square, the rays two at a time), 50 late frames fewer, but a polyline has one depth for its
+		 * four edges: by its middle, the far edges went behind the see-through sides and showed
+		 * through their screen door, dotted; by its nearest corner, they were drawn over a roof in
+		 * front of them. Lines, each sorted by its own middle, are right
+		 */
+		if (edges != FRUSTUM_OUTSIDE)
+			for (int k = 0; k < 4; ++k)
+			{
+				scan_line_add(&m, apex, base[k], edges, edge);
+				scan_line_add(&m, base[k], base[(k + 1) & 3], edges, edge);
+			}
 	}
 	if (m.quad_count == 0)
 		return;

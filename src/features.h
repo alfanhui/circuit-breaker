@@ -72,6 +72,26 @@
 #define CYCLE_LINKED 3 // the token, joined to its trail by a still ribbon
 #define CYCLE_SHAPE CYCLE_LINKED
 
+/*
+ * Which shape the city's watchdogs are (drone_draw.c), at boot (pause menu: "Watchdog"). The user,
+ * 2026-11-24: the drone is "too much like an actual drone"; two to trial against it
+ */
+#define WATCHDOG_DRONE 0 // the quadcopter: hull, arms, four rotors (61 polygons)
+#define WATCHDOG_TIMER 1 // a watchdog timer: a ring of segments round a core, going out as it holds you
+#define WATCHDOG_EYE 2	 // an eye between brackets: [ <> ]
+#define WATCHDOG_SHAPE WATCHDOG_TIMER
+
+/*
+ * The city towers' sides (level.c, grey_side_add), at boot (pause menu: "City walls"). The user,
+ * 2026-11-24: "dark textures with art deco style blue patterns". A stand-in (the arena's grid wall)
+ * was trialled against art deco piers (tools/make_deco.py), and the piers were settled on, with
+ * orange along the roofs' edges ("Can you add some orange? Maybe around the roof edge?"). Grey stays
+ * on the menu, for comparing what the piers cost
+ */
+#define CITY_WALLS_GREY 0  // flat greys, as before: the cheapest
+#define CITY_WALLS_PIERS 1 // dark navy, piers of blue light up each side, an orange line at the top
+#define CITY_WALLS CITY_WALLS_PIERS
+
 // The city's towers' sides reach down to the board, not 900 under the eye (level.c, grey_side_add;
 // pause menu). Filmed both ways at the hub (hub.steps): no difference the films' own swing didn't swamp
 #define CITY_SIDES_TO_BOARD 1
@@ -123,7 +143,8 @@
 
 /*
  * The city's blocks shared between the two CPUs (level.c, grey_groups_draw): the slave builds and draws
- * every other one. 0: the master does all of them, as before: for comparing films
+ * three in four (every other one until 2026-11-24). 0: the master does all of them, as before: for
+ * comparing films
  */
 #define GREY_ON_SLAVE 1
 

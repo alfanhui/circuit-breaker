@@ -1,0 +1,43 @@
+# The two watchdog shapes on trial (features.h, WATCHDOG_SHAPE; the pause menu's "Watchdog", the
+# last line; 2026-11-24). Booted on the CD block's hub, facing back towards the yard, looking down
+# a little at the watchdog that circles below the roof's edge. First the timer (the default), then
+# from the pause menu (START, L eight times to "Watchdog", R once) the eye [ ]
+boot_at 0EA0
+wait_up
+wait 1.5
+keydown b
+wait 0.4
+shot ws_timer_00
+wait 0.5
+shot ws_timer_01
+wait 0.5
+shot ws_timer_02
+wait 0.5
+shot ws_timer_03
+wait 0.5
+shot ws_timer_04
+wait 0.5
+shot ws_timer_05
+keyup b
+press start
+wait 0.3
+press l 8
+press r
+wait 0.3
+shot ws_menu
+press start
+wait 0.3
+keydown b
+wait 0.4
+shot ws_eye_00
+wait 0.5
+shot ws_eye_01
+wait 0.5
+shot ws_eye_02
+wait 0.5
+shot ws_eye_03
+wait 0.5
+shot ws_eye_04
+wait 0.5
+shot ws_eye_05
+keyup b

@@ -49,6 +49,10 @@ void slave_draw_job(slave_draw_job_fn job);
 // From inside a job: draw the mesh on the CPU running the job
 void slave_draw_mesh_here(const jo_3d_mesh *mesh);
 
+// From inside a job: the same, moved to (x, y, z) and turned by `turn` about z first (in its own
+// space), with the matrix of the CPU running the job (jo_3d_slave_* on the slave)
+void slave_draw_mesh_placed_here(jo_3d_mesh *mesh, int x, int y, int z, jo_angle turn);
+
 // Wait for the slave to finish everything handed to it this frame
 void slave_draw_end(void);
 

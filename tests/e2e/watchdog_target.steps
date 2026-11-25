@@ -1,0 +1,20 @@
+# The watchdogs as lock targets (input.c, watchdog_targets_follow; the user, 2026-11-25: "The
+# watchdogs arent lock targetable"). On the CD block's hub, its patrol circling round in front of
+# you after ~6 s (before that it's past 90 degrees to the side: out of the head's reach): X locks
+# the head onto it (an enemy: it takes the lock), and the head follows it; X again lets go
+boot_at 0EA0
+wait_up
+wait 6.5
+shot wt_00
+press x
+wait 0.3
+shot wt_01_locked
+wait 0.7
+shot wt_02_following
+wait 0.7
+shot wt_03_following
+wait 0.7
+shot wt_04_following
+press x
+wait 0.5
+shot wt_05_let_go

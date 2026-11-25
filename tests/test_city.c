@@ -500,6 +500,44 @@ static void the_frame_s_roofs_walk_as_all_of_them(void)
 	CHECK(airborne > 200); // (it jumped and dropped: the flights were tested too)
 }
 
+/*
+ * Running up the corridor's stairs, the eye (as the camera has it: feet, eye, less the step's lag,
+ * the bob and the landing's dip) never pops for a frame: no frame lower (or higher) than both its
+ * neighbours by more than a few units (the user, 2026-11-25: "Stairs cuts when running up it at
+ * speed"; stairs_holes.steps showed the view half a step lower for one frame, then back)
+ */
+static void running_up_the_stairs_the_eye_never_pops(void)
+{
+	corridor c;
+	walker_area area;
+	walker w;
+	const walker_controls ahead = {0, 1, 0, 0, 0};
+	int eye[120];
+	int pops = 0;
+
+	open_round_five(&c);
+	corridor_walker_area(&c, &area);
+	walker_init(&w, corridor_point(&c, 3100, c.across_min + (((c.across_max - c.across_min) * 4) >> 4)), 0xC000);
+	w.forward = WALKER_RUN_SPEED; // at a run already
+	for (int f = 0; f < 120; ++f)
+	{
+		walker_update(&w, ahead, &area);
+		eye[f] = walker_height(&w) + walker_eye(&w) - walker_step_lag(&w) - walker_bob(&w) - walker_dip(&w);	}
+	for (int f = 1; f < 119; ++f)
+	{
+		const int down = eye[f] < eye[f - 1] - 3 && eye[f] < eye[f + 1] - 3;
+		const int up = eye[f] > eye[f - 1] + 3 && eye[f] > eye[f + 1] + 3;
+
+		if (down || up)
+		{
+			printf("    frame %d: eye %d between %d and %d\n", f, eye[f], eye[f - 1], eye[f + 1]);
+			++pops;
+		}
+	}
+	CHECK(walker_height(&w) >= 160); // (it got up them)
+	CHECK_EQ(0, pops);
+}
+
 void run_city_tests(void)
 {
 	RUN(the_frame_s_roofs_walk_as_all_of_them);
@@ -515,4 +553,5 @@ void run_city_tests(void)
 	RUN(a_run_jumps_the_first_street);
 	RUN(a_street_never_lets_you_fall);
 	RUN(the_way_to_each_hub_and_back_is_runnable);
+	RUN(running_up_the_stairs_the_eye_never_pops);
 }

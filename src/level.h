@@ -39,14 +39,6 @@ void level_view_begin(const corridor *passage, bool free_camera);
  * the mirror and the HUD (main.c)
  */
 void level_screen_wall_limit(void);
-/*
- * Whether the slave was handed a share of the city's blocks this frame (level.c, grey_groups_draw).
- * Then main.c waits for it before the sky (whose ring cut changes level_view, which the share
- * reads); in other frames it doesn't: in the corridor the slave's glass tiles and boxes went on
- * while the master drew the sky, and waiting there took the bench's corridor views from 0-16 late
- * frames to 49-68 (2026-11-19)
- */
-extern bool level_city_shared;
 // Its depth this frame, world units (-1: no wall covers the screen): the debug line's sw
 extern int level_screen_wall;
 

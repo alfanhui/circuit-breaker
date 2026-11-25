@@ -377,7 +377,8 @@ void drone_update(drone *d, const drone_box *boxes, int box_count)
 	/*
 	 * The boxes: a walk over every one (256 in the city), the most of its frame's cost. Once in
 	 * DRONE_SETTLE_EVERY frames is plenty (the heights ease anyway), each drone on its own frame of
-	 * those (its seed's), so three don't all walk on the same one
+	 * those (its seed's), so three don't all walk on the same one. (Once in 32 for a drone far from
+	 * you was tried, 2026-11-24: no change in 12 x the bench's "hub q0", 287 late frames to 290)
 	 */
 	if (((d->scan + d->settle_phase) & (DRONE_SETTLE_EVERY - 1)) == 0)
 		look_around(d, boxes, box_count);
@@ -561,16 +562,47 @@ void drone_scan_rect(const drone *d, int heading, drone_box *rect)
 	rect->top = 0;
 }
 
+/*
+ * The boxes near the scan line, in their order (drone_scan_lit): at most this many, or all of them
+ * are used. A sight line from the sensor to the line stays inside the box round the two, so only
+ * boxes that reach into that can be in its way, and only they can be under the line. In the city a
+ * few towers, against the 256 every sight line walked before (2026-11-24: 1.9% of the master's
+ * frame at the CD block's hub with a drone in view, up to 12 sight lines of 256 boxes each)
+ */
+#define DRONE_NEAR_MAX 64
+
 int drone_scan_lit(const drone *d, const drone_box *boxes, int box_count, drone_box *lit)
 {
 	const int heading = drone_settled_heading(d);
 	drone_box line;
-	int sx, sy, sz, count = 0;
+	drone_box near[DRONE_NEAR_MAX]; // (on the master's stack: 640 bytes)
+	int sx, sy, sz, count = 0, near_count = 0;
 
 	if (heading < 0)
 		return 0; // turning: the line's along an axis, and it isn't facing one
 	drone_scan_rect(d, heading, &line);
 	drone_sensor(d, &sx, &sy, &sz);
+	{
+		// The box round the sensor and the line, on the plan: the boxes that reach into it, once
+		const int x_min = sx < line.x_min ? sx : line.x_min, x_max = sx > line.x_max ? sx : line.x_max;
+		const int y_min = sy < line.y_min ? sy : line.y_min, y_max = sy > line.y_max ? sy : line.y_max;
+
+		for (int b = 0; b < box_count && near_count <= DRONE_NEAR_MAX; ++b)
+		{
+			const drone_box *box = &boxes[b];
+
+			if (box->x_max < x_min || box->x_min > x_max || box->y_max < y_min || box->y_min > y_max)
+				continue;
+			if (near_count < DRONE_NEAR_MAX)
+				near[near_count] = *box;
+			near_count++; // (one past the most: too many, all of them are used below)
+		}
+	}
+	if (near_count <= DRONE_NEAR_MAX)
+	{
+		boxes = near;
+		box_count = near_count;
+	}
 	for (int b = 0; b < box_count && count < DRONE_LIT_MAX; ++b)
 	{
 		const drone_box *box = &boxes[b];

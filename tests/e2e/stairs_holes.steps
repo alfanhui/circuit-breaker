@@ -1,0 +1,12 @@
+# The stairs walk (stairs_walk.steps) in a glitch-check build: anything not drawn is magenta
+record
+wait_up
+wait 1.5
+keydown up
+wait 5.0
+holes_from
+flashes_from
+wait 3.0
+holes_to stairs
+flashes_to stairs
+keyup up

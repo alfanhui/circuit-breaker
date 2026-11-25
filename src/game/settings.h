@@ -25,6 +25,10 @@ typedef enum
 	SETTING_NO_TERMINATION, // a crash only stops the cycle (also Z while paused)
 	SETTING_JUMP,			// on foot, a place to jump to (game/jumps.h): each R the next, and you're there
 	SETTING_WIREFRAME,		// every polygon as its outline: what's drawn behind what (main.c; LEVELS.md)
+	SETTING_WATCHDOG_SHAPE, // drone / timer / eye [ ] (features.h, WATCHDOG_SHAPE; drone_draw.c). New ones
+							// go after: "Jump to" stays six L's down and this eight, where the films press
+	SETTING_CITY_WALLS,		// grey / piers on the city towers' sides (features.h, CITY_WALLS; level.c)
+	SETTING_FREEZE_VIEW,	// paused (the debug camera), what's drawn is still what your view sends: fly round it (level.c)
 	SETTING_COUNT
 } setting;
 

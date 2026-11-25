@@ -88,6 +88,26 @@ void slave_draw_mesh_here(const jo_3d_mesh *mesh)
 		jo_3d_mesh_draw((jo_3d_mesh *)mesh);
 }
 
+void slave_draw_mesh_placed_here(jo_3d_mesh *mesh, int x, int y, int z, jo_angle turn)
+{
+	if (in_job)
+	{
+		// The slave's own matrix stack (4 deep): jo_3d_slave_begin gave it the world's
+		if (!jo_3d_slave_push_matrix())
+			return;
+		jo_3d_slave_translate_matrix_fixed(jo_int2fixed(x), jo_int2fixed(y), jo_int2fixed(z));
+		jo_3d_slave_rotate(JO_3D_AXIS_Z, turn);
+		jo_3d_slave_mesh_draw(mesh);
+		jo_3d_slave_pop_matrix();
+		return;
+	}
+	jo_3d_push_matrix();
+	jo_3d_translate_matrix(x, y, z);
+	jo_3d_rotate_matrix_angle_z(turn);
+	jo_3d_mesh_draw(mesh);
+	jo_3d_pop_matrix();
+}
+
 void slave_draw_wait(void)
 {
 	if (begun)
@@ -127,6 +147,15 @@ void slave_draw_job(slave_draw_job_fn job)
 void slave_draw_mesh_here(const jo_3d_mesh *mesh)
 {
 	jo_3d_mesh_draw((jo_3d_mesh *)mesh);
+}
+
+void slave_draw_mesh_placed_here(jo_3d_mesh *mesh, int x, int y, int z, jo_angle turn)
+{
+	jo_3d_push_matrix();
+	jo_3d_translate_matrix(x, y, z);
+	jo_3d_rotate_matrix_angle_z(turn);
+	jo_3d_mesh_draw(mesh);
+	jo_3d_pop_matrix();
 }
 
 void slave_draw_end(void)

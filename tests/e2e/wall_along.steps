@@ -1,0 +1,28 @@
+# Walking along a guard tower's side towards its end (the user, 2026-11-25: "Walking along a city
+# wall causes the texture to rotate as you near the end of the wall"). On 0660, the guard 0670 (400
+# higher) beside it: turned to walk along it, shots back to back
+boot_at 0660
+wait_up
+wait 1.5
+shot wa_turn0
+hold left 0.85
+wait 0.5
+shot wa_turn1
+keydown up
+shot wa_00
+shot wa_01
+shot wa_02
+shot wa_03
+shot wa_04
+shot wa_05
+shot wa_06
+shot wa_07
+shot wa_08
+shot wa_09
+shot wa_10
+shot wa_11
+shot wa_12
+shot wa_13
+shot wa_14
+shot wa_15
+keyup up

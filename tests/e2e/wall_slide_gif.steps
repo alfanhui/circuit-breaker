@@ -1,0 +1,14 @@
+# wall_slide.steps' walk, shot back to back (~130 ms apart: slow motion doesn't slow the game on
+# foot), for a GIF comparing the piers cut by the CPU and given whole (wall_slide_gif.ps1)
+boot_at 0880
+wait_up
+wait 3
+keydown up
+shot wg_00
+shot wg_01
+shot wg_02
+shot wg_03
+shot wg_04
+shot wg_05
+shot wg_06
+keyup up

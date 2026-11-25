@@ -5,6 +5,10 @@
 #include "object_fog_vdp1.h" // the fog, as the city has it (level_fog_capped)
 #include "game/world.h"	   // WORLD_HEADING_DX, WORLD_HEADING_DY
 #include "utils/fastmath.h" // ASR: shifts without libgcc's slow routines
+#include "features.h"		// WATCHDOG_DRONE, WATCHDOG_TIMER, WATCHDOG_EYE
+#include "game/settings.h"	// the pause menu's "Watchdog": which shape
+#include "game/city.h"		// CITY_WATCHDOGS
+#include "slave_draw.h"		// the models drawn by the slave
 
 /*
  * The watchdog's drone: a Tron light cycle that flies. Its look (docs/WORK_RAM.md, "The art pass",
@@ -26,12 +30,18 @@
  * frame on the master). First it was 110 points and 69 polygons, turned by jo's matrix: dm 12, and
  * ds as much again, where the city's already at its limit (51 fps on the roof it watches). So it
  * was lightened: the motors' boxes went (the rotors sit on the ends of its glowing arms), 66
- * points, 53 polygons, placed in the world here (a sine and cosine a frame, 4 multiplies a point).
- * Then the rotors became the film's wheels (disc, hub, dash: the user's ask): 98 points, 61.
+ * points, 53 polygons, then placed in the world here by hand (4 multiplies a point). Then the
+ * rotors became the film's wheels (disc, hub, dash: the user's ask): 98 points, 61. Since
+ * 2026-11-24 it's placed by jo's matrix again: the gain was the fewer points, and jo multiplies
+ * every point by the matrix anyway, so the hand placing was the same work done twice (drone_draw).
  * Handing it and its scan to the slave SH-2 (slave_draw.h) made it worse out here: the master
  * waited ~17000 ticks a frame for the slave (mwait), down to 38 fps where it had been 60. The
  * slave's slow with the city's big near faces too (level.c: the towers are drawn by the master
- * out here for that), and why isn't known yet (docs/BACKLOG.md). So the master draws it.
+ * out here for that), and why isn't known yet (docs/BACKLOG.md). So the master drew it, until
+ * 2026-11-24: since the master stopped waiting for the slave before the sky (main.c), the models
+ * are the slave's again (models_job, below) and the beams stay the master's: at the CD block's hub,
+ * 287 late frames to 122 in 12 x the bench's "hub q0" (then with the beam's edges as polylines,
+ * since taken out: docs/BACKLOG.md).
  *
  * Faces that close a solid are drawn on one side (VDP1 skips those turned away): each is wound so
  * its outside's anticlockwise seen from outside (the cross product of its first two edges points
@@ -85,10 +95,42 @@
  */
 #define DRONE_FAR 1200
 #define DRONE_SCAN_NEAR 2500 // further than this (along the floor), its scan line lights no roofs
-#define POINTS (98 + 24) // the near model's, and the far rotors' squares and dash lines
-#define POLYGONS 61
+#define POINTS (98 + 24 + TIMER_POINTS + EYE_POINTS) // the near model's, the far rotors', the two others'
+#define POLYGONS (61 + TIMER_POLYGONS + EYE_POLYGONS)
+
+/*
+ * The two shapes on trial against the drone (the user, 2026-11-24: "too much like an actual drone";
+ * features.h, WATCHDOG_SHAPE; the pause menu's "Watchdog"). Each is built round the sensor (the
+ * beam's apex: DRONE_NOSE ahead, DRONE_SENSOR_DOWN under), so the beam comes out of it.
+ *
+ * The timer: a watchdog timer, the thing in a computer that resets a process that's stopped
+ * answering. A flat ring of TIMER_SEGMENTS glowing pieces round an eye: the segments go out one
+ * by one as its beam holds you (drone_draw: held against DRONE_CATCH_FRAMES), so how close you are
+ * to being caught is on the watchdog itself. Each piece a flat quad and a short rim under its outer
+ * edge (so it reads from the side too); the eye an octahedron, dark above and red below.
+ *
+ * The eye [ ]: the octahedron eye wider (a lens), between two brackets standing across its front,
+ * glowing: from in front, [ <> ]. Each bracket three strips (its spine, its top and its foot)
+ */
+#define TIMER_SEGMENTS 10
+#define TIMER_POINTS (6 + TIMER_SEGMENTS * 6)
+#define TIMER_POLYGONS (8 + TIMER_SEGMENTS * 2)
+#define EYE_POINTS (6 + 2 * 3 * 4)
+#define EYE_POLYGONS (8 + 2 * 3)
+#define TIMER_INNER 60 // the ring, out from the eye's middle (before SIZE): inside ...
+#define TIMER_OUTER 75 // ... and out
+#define TIMER_RIM 10   // the rim, down from the ring
+#define TIMER_EYE 15   // the eye's half size each way
+#define LENS_WIDE 26   // the eye [ ]'s eye: half its width across ...
+#define LENS_HIGH 13   // ... and its half height, and depth
+#define BRACKET_X 44   // each bracket's spine, out from the middle
+#define BRACKET_HIGH 26 // its half height
+#define BRACKET_REACH 12 // how far its top and foot reach in, towards the eye
+#define BRACKET_THICK 5  // each strip's width
+#define TIMER_SPENT JO_COLOR_RGB(30, 8, 6)	// a segment that's gone out: near black, a red tinge
+#define TIMER_TICK JO_COLOR_RGB(255, 200, 120) // the segment the tick's on: brighter
 #define FAR_POLYGONS 33
-static jo_pos3D_fixed points[POINTS]; // in the world, placed each frame (drone_draw)
+static jo_pos3D_fixed points[POINTS]; // in its own space, set once (drone_draw_init); placed by the matrix
 static jo_3d_polygon polygons[POLYGONS + FAR_POLYGONS];
 static jo_3d_polygon_attribute attributes[POLYGONS + FAR_POLYGONS];
 static jo_3d_mesh model, far_model;
@@ -267,6 +309,108 @@ static void rotor(int m)
 	}
 }
 
+/*
+ * The two shapes on trial (see TIMER_SEGMENTS). Each is its own mesh over its own run of points and
+ * polygons, after the drone's: its polygons' corners counted from its first point (shape_end)
+ */
+static jo_3d_mesh timer_model, eye_model;
+static int timer_first_segment; // the timer's first segment's polygon (each then its rim)
+static int timer_eye_polygon[4], eye_pupil_polygon[4]; // the red faces under each eye (white once it sees you)
+
+// The shape whose points start at `first_point` and polygons at `first_polygon`, into `mesh`
+static void shape_end(jo_3d_mesh *mesh, int first_point, int first_polygon)
+{
+	for (int i = first_polygon; i < polygon_count; ++i)
+		for (int k = 0; k < 4; ++k)
+			polygons[i].vertices[k] = (unsigned short)(polygons[i].vertices[k] - first_point);
+	mesh->data.points = &points[first_point];
+	mesh->data.polygons = &polygons[first_polygon];
+	mesh->data.attributes = &attributes[first_polygon];
+	mesh->data.point_count = (unsigned short)(point_count - first_point);
+	mesh->data.polygon_count = (unsigned short)(polygon_count - first_polygon);
+}
+
+/*
+ * An octahedron round the sensor: half sizes wide (x), deep (y) and high (z). Its four upper faces
+ * dark, its four lower ones red (it looks down at the roofs): their polygons into `lower`
+ */
+static void octahedron(int wide, int deep, int high, int *lower)
+{
+	const int sx = 0, sy = -NOSE, sz = -(DRONE_SENSOR_DOWN / SIZE);
+	const int top = point(sx, sy, sz + high), bottom = point(sx, sy, sz - high);
+	// Round its middle: front, right, back, left
+	const int round[4] = {point(sx, sy - deep, sz), point(sx + wide, sy, sz), point(sx, sy + deep, sz), point(sx - wide, sy, sz)};
+
+	for (int k = 0; k < 4; ++k)
+	{
+		const int next = (k + 1) & 3;
+
+		face(top, round[k], round[next], round[next], sx * SIZE, sy * SIZE, sz * SIZE, HULL_TOP);
+		lower[k] = face(bottom, round[k], round[next], round[next], sx * SIZE, sy * SIZE, sz * SIZE, SENSOR);
+	}
+}
+
+static void timer_build(void)
+{
+	const int first_point = point_count, first_polygon = polygon_count;
+	const int sy = -NOSE, sz = -(DRONE_SENSOR_DOWN / SIZE);
+
+	octahedron(TIMER_EYE, TIMER_EYE, TIMER_EYE, timer_eye_polygon);
+	timer_first_segment = polygon_count;
+	for (int k = 0; k < TIMER_SEGMENTS; ++k)
+	{
+		/*
+		 * Segment k from 36 k degrees to 36 k + 30: a 6 degree gap before the next. Clockwise seen
+		 * from above, from straight ahead (-y), as a clock's hand goes. Worked out once here, at
+		 * boot: jo's sine table, x1024
+		 */
+		int c[2], s[2], in[2], out[2], rim[2];
+
+		for (int e = 0; e < 2; ++e)
+		{
+			const jo_angle a = (jo_angle)((k * 0x10000) / TIMER_SEGMENTS + e * (0x10000 * 30 / 360));
+			jo_fixed sine, cosine;
+
+			jo_sincos_angle(a, &sine, &cosine);
+			s[e] = (int)(sine / 64);
+			c[e] = (int)(cosine / 64);
+			// Ahead is -y; clockwise from above turns ahead towards the right (+x)
+			in[e] = point((s[e] * TIMER_INNER) / 1024, sy - (c[e] * TIMER_INNER) / 1024, sz);
+			out[e] = point((s[e] * TIMER_OUTER) / 1024, sy - (c[e] * TIMER_OUTER) / 1024, sz);
+			rim[e] = point((s[e] * TIMER_OUTER) / 1024, sy - (c[e] * TIMER_OUTER) / 1024, sz - TIMER_RIM);
+		}
+		polygon(in[0], out[0], out[1], in[1], JO_VDP1_POLYGON, JO_3D_DUAL_PLANE, GLOW);
+		polygon(out[0], rim[0], rim[1], out[1], JO_VDP1_POLYGON, JO_3D_DUAL_PLANE, GLOW);
+	}
+	shape_end(&timer_model, first_point, first_polygon);
+}
+
+static void eye_build(void)
+{
+	const int first_point = point_count, first_polygon = polygon_count;
+	const int sy = -NOSE, sz = -(DRONE_SENSOR_DOWN / SIZE);
+
+	octahedron(LENS_WIDE, LENS_HIGH, LENS_HIGH, eye_pupil_polygon);
+	// The brackets, standing across its front (in the plane through its middle, facing ahead): the
+	// left one opens right, the right one left. Both sides drawn: seen from behind too
+	for (int side = -1; side <= 1; side += 2)
+	{
+		const int spine = side * BRACKET_X, inner = spine - side * BRACKET_REACH;
+		const int edge = spine - side * BRACKET_THICK; // the spine's inner edge
+		const int top = sz + BRACKET_HIGH, foot = sz - BRACKET_HIGH;
+
+		// The spine, its full height
+		polygon(point(spine, sy, foot), point(edge, sy, foot), point(edge, sy, top), point(spine, sy, top), JO_VDP1_POLYGON,
+				JO_3D_DUAL_PLANE, GLOW);
+		// Its top and its foot, reaching in
+		polygon(point(edge, sy, top - BRACKET_THICK), point(inner, sy, top - BRACKET_THICK), point(inner, sy, top),
+				point(edge, sy, top), JO_VDP1_POLYGON, JO_3D_DUAL_PLANE, GLOW);
+		polygon(point(edge, sy, foot), point(inner, sy, foot), point(inner, sy, foot + BRACKET_THICK),
+				point(edge, sy, foot + BRACKET_THICK), JO_VDP1_POLYGON, JO_3D_DUAL_PLANE, GLOW);
+	}
+	shape_end(&eye_model, first_point, first_polygon);
+}
+
 void drone_draw_init(void)
 {
 	point_count = polygon_count = 0;
@@ -342,6 +486,26 @@ void drone_draw_init(void)
 		far_model.data.polygon_count = (unsigned short)(polygon_count - near);
 	}
 	model.data.point_count = (unsigned short)(point_count - 24); // not the far rotors' (the last 24)
+
+	// The two on trial, after the drone's points and polygons
+	timer_build();
+	eye_build();
+
+	/*
+	 * The points, once, in its own space (2026-11-24). jo multiplies every point of a mesh by the
+	 * current matrix anyway (the camera's), so placing them in the world ourselves each frame was
+	 * work done twice: drone_draw puts its place and turn on the matrix instead (jo_3d_translate_
+	 * matrix, jo_3d_rotate_matrix_angle_z: ~700 cycles), and these never change. The PC sampler at
+	 * the CD block's hub, a drone in view: the placing loop was 1.9% of the master's frame
+	 */
+	for (int i = 0; i < point_count; ++i)
+	{
+		points[i].x = jo_int2fixed(where[i][0]);
+		points[i].y = jo_int2fixed(where[i][1]);
+		points[i].z = jo_int2fixed(where[i][2]);
+	}
+	for (int j = 0; j < far_point_count; ++j)
+		far_points[j] = points[far_map[j]];
 }
 
 /*
@@ -351,11 +515,18 @@ void drone_draw_init(void)
  */
 void drone_draw_prepare(const drone *drones, int count, const drone_box *boxes, int box_count)
 {
-	drone_box lit[DRONE_LIT_MAX];
+	/*
+	 * Worked out every other frame, the last one's kept between (2026-11-24): the line sweeps ~10
+	 * a frame, so a frame late doesn't show, and it was ~3% of the frame at the CD block's hub (12 x
+	 * "hub q0": 309 late frames to 275 without it). The colour's set every frame: red the frame it
+	 * has you
+	 */
+	static drone_box lit[DRONE_LIT_MAX];
+	static int lit_count = 0;
+	static unsigned char odd = 0;
 	const int frc = jo_time_get_frc();
 	const drone *nearest = &drones[0];
 	int nearest_reach = level_reach(drones[0].x, drones[0].y);
-	int lit_count;
 
 	for (int i = 1; i < count; ++i)
 	{
@@ -372,9 +543,124 @@ void drone_draw_prepare(const drone *drones, int count, const drone_box *boxes, 
 	 * towers, and again for each lit part's line of sight (drone_scan_lit). At the SCSP, far from
 	 * every patrol, it was still worked out every frame (2026-11-17, `ds`)
 	 */
-	lit_count = nearest_reach <= DRONE_SCAN_NEAR ? drone_scan_lit(nearest, boxes, box_count, lit) : 0;
+	odd ^= 1;
+	if (nearest_reach > DRONE_SCAN_NEAR)
+		lit_count = 0;
+	else if (odd)
+		lit_count = drone_scan_lit(nearest, boxes, box_count, lit);
 	level_scan_set(lit, lit_count, nearest->seen ? SCAN_SHEET_SEEN : SCAN_SHEET);
 	perf_part_add(PERF_DRONE_SCAN, frc);
+}
+
+/*
+ * The models are drawn by the slave SH-2 (2026-11-24, the user: "do each suggested fix"): the
+ * master picks the ones in view and where each goes (drone_draw), and hands them over in one job
+ * after the last (drone_draw_models); the slave sets each one's colours and fog and draws it, in
+ * turn, while the master draws the beams. One job for all three, as their attributes are shared:
+ * set for one, drawn, then set for the next, all on the slave, and nothing on the master touches
+ * them until slave_draw_end has waited. (Tried before, 2026-11-14, and worse: the master then
+ * waited for the slave before the sky, which it no longer does: main.c)
+ */
+typedef struct
+{
+	jo_3d_mesh *mesh;
+	int x, y, z;
+	jo_angle turn;
+	unsigned char level; // its fog (level_fog_capped)
+	unsigned short gouraud; // its fog's Gouraud table (object_fog_quad), found by the master
+	bool seen;
+	unsigned char held;
+} drone_model_job;
+
+static drone_model_job model_jobs[CITY_WATCHDOGS > 0 ? CITY_WATCHDOGS : 1];
+static int model_job_count = 0;
+static unsigned int model_frame; // the frame, for the dashes' flashing and the ring's tick
+static int model_shape;			 // the pause menu's "Watchdog", read by the master
+
+// A drone's colours, then its fog, set on the shared attributes just before it's drawn
+static void model_colours(const drone_model_job *j)
+{
+	const unsigned int frame = model_frame;
+
+	// The dashes flash: on for 2 frames, off (the disc's black) for 2, the rotors either side of
+	// it the other way about (a real quad's turn opposite ways), so the four don't blink together
+	for (int m = 0; m < 4; ++m)
+		attributes[dash_polygon[m]].color = attributes[far_dash_polygon[m]].color =
+			((frame >> 1) + (m ^ (m >> 1))) & 1 ? DASH : DISC;
+	attributes[sensor_polygon].color = attributes[far_sensor_polygon].color = j->seen ? SENSOR_SEEN : SENSOR;
+	if (model_shape == WATCHDOG_TIMER)
+	{
+		/*
+		 * The ring counts the catch down: segment k goes out once its beam's held you for k + 1
+		 * tenths of DRONE_CATCH_FRAMES (held x SEGMENTS >= (k + 1) x CATCH: multiplies, no division),
+		 * so the last goes out as you're caught. Not holding you, a tick goes round the ring: a segment
+		 * brighter, on 4 frames each, then a rest (16 steps, the last 6 none: a mask, no remainder)
+		 */
+		const int tick = (int)((frame >> 2) & 15);
+
+		for (int k = 0; k < TIMER_SEGMENTS; ++k)
+		{
+			const jo_color colour = j->held * TIMER_SEGMENTS >= (k + 1) * DRONE_CATCH_FRAMES ? TIMER_SPENT
+									: j->held == 0 && k == tick								 ? TIMER_TICK
+																							 : GLOW;
+
+			attributes[timer_first_segment + 2 * k].color = attributes[timer_first_segment + 2 * k + 1].color = colour;
+		}
+		for (int k = 0; k < 4; ++k)
+			attributes[timer_eye_polygon[k]].color = j->seen ? SENSOR_SEEN : SENSOR;
+	}
+	else if (model_shape == WATCHDOG_EYE)
+		for (int k = 0; k < 4; ++k)
+			attributes[eye_pupil_polygon[k]].color = j->seen ? SENSOR_SEEN : SENSOR;
+	/*
+	 * Fogged as the city is where it flies (the user, 2026-11-18: up the lift "the watchdogs are
+	 * very visible - but the city paths which they patrol isn't. The balance is not right"):
+	 * one level for all of it, its middle's, capped as the far roofs are (level_fog_capped).
+	 * Each polygon's Gouraud table set to it (none at level 0, as near: object_fog_set_quad). The
+	 * table was found by the master (drone_draw): object_fog_quad can take one of its own from a
+	 * count the master's beams and walls use too, so it isn't called here, on the slave
+	 */
+	if (object_fog_enabled)
+		for (int k = 0; k < (int)j->mesh->data.polygon_count; ++k)
+		{
+			jo_3d_polygon_attribute *a = &j->mesh->data.attributes[k];
+
+			a->gouraud_table = j->gouraud;
+			if (j->level == 0)
+				a->draw_mode &= ~JO_VDP1_COLOR_CALC_GOURAUD;
+			else
+				a->draw_mode |= JO_VDP1_COLOR_CALC_GOURAUD;
+		}
+}
+
+// The slave's job: each model in view, coloured, placed and drawn (slave_draw.h)
+static void models_job(void)
+{
+	for (int i = 0; i < model_job_count; ++i)
+	{
+		const drone_model_job *j = &model_jobs[i];
+
+		model_colours(j);
+		/*
+		 * Placed in the world by the matrix: moved to where it is, then turned about z by -yaw (its
+		 * yaw is heading h at h << 14, game/drone.h; the model faces north, and turns the other way
+		 * round to face h, as the cycle's: main.c, RIBBON_QUARTER_TURN). jo's z turn takes x towards
+		 * y by the angle (3d.c, jo_3d_matrix_rotate_rows), on either CPU. The points are its own
+		 * space's (drone_draw_init)
+		 */
+		slave_draw_mesh_placed_here(j->mesh, j->x, j->y, j->z, j->turn);
+	}
+}
+
+void drone_draw_begin(void)
+{
+	model_job_count = 0;
+}
+
+void drone_draw_models(void)
+{
+	if (model_job_count > 0)
+		slave_draw_job(models_job);
 }
 
 void drone_draw(const drone *d, unsigned int frame)
@@ -382,64 +668,38 @@ void drone_draw(const drone *d, unsigned int frame)
 	// The hover: up and down 3, round every 64 frames, a triangle wave (no sine)
 	static const signed char hover[8] = {0, 1, 2, 3, 3, 2, 1, 0};
 	const int z = d->z + hover[(frame >> 3) & 7] - 1;
-	// The dashes flash: on for 2 frames, off (the disc's black) for 2, the rotors either side of
-	// it the other way about (a real quad's turn opposite ways), so the four don't blink together
-	for (int m = 0; m < 4; ++m)
-		attributes[dash_polygon[m]].color = attributes[far_dash_polygon[m]].color =
-			((frame >> 1) + (m ^ (m >> 1))) & 1 ? DASH : DISC;
-	attributes[sensor_polygon].color = attributes[far_sensor_polygon].color = d->seen ? SENSOR_SEEN : SENSOR;
+	const int shape = settings_value(&game_settings, SETTING_WATCHDOG_SHAPE);
+
+	model_frame = frame;
+	model_shape = shape;
 
 	/*
 	 * Only if it could be seen: in the view, not behind a nearer, taller tower (level_box_seen). jo
 	 * transforms every point of a mesh drawn, on screen or not: at 0650, facing the yard with the
-	 * drone nowhere in view, it was still 9-14% of a frame (dm), the city already at 110% (2026-11-14)
+	 * drone nowhere in view, it was still 9-14% of a frame (dm), the city already at 110% (2026-11-14).
+	 * The timer and the eye [ ] sit round the sensor, ahead of the middle (DRONE_NOSE): their box
+	 * reaches that far on every side, whichever way it faces
 	 */
-	const frustum_point centre = {d->x, d->y, z}, half = {95 * SIZE, 95 * SIZE, 20 * SIZE};
+	const int reach = shape == WATCHDOG_DRONE ? 95 * SIZE : DRONE_NOSE + TIMER_OUTER * SIZE;
+	const frustum_point centre = {d->x, d->y, z}, half = {reach, reach, 30 * SIZE};
 
-	if (level_box_seen(centre, half))
+	if (model_job_count < (int)(sizeof model_jobs / sizeof model_jobs[0]) && level_box_seen(centre, half))
 	{
 		const int model_frc = jo_time_get_frc();
-		jo_fixed s, c;
-		int sin1024, cos1024;
-
-		/*
-		 * Placed in the world: turned about z by -yaw (its yaw is heading h at h << 14, game/drone.h;
-		 * the model faces north, and turns the other way round to face h, as the cycle's: main.c,
-		 * RIBBON_QUARTER_TURN), then moved to where it is. One sine and cosine (jo's table), x1024
-		 */
-		// Far off, the lighter model (DRONE_FAR, along the floor), and only its points placed
+		// Far off, the lighter model (DRONE_FAR, along the floor). The two on trial have none
 		const bool far = level_reach(d->x, d->y) > DRONE_FAR;
-		jo_3d_mesh *mesh = far ? &far_model : &model;
+		drone_model_job *j = &model_jobs[model_job_count++];
 
-		jo_sincos_angle((jo_angle)(-(int)d->yaw), &s, &c);
-		sin1024 = s >> 6;
-		cos1024 = c >> 6;
-		for (int j = 0; j < (int)mesh->data.point_count; ++j)
-		{
-			const int i = far ? far_map[j] : j;
-			const int x = where[i][0], y = where[i][1];
-
-			mesh->data.points[j].x = jo_int2fixed(d->x + (ASR(x * cos1024 - y * sin1024, 10)));
-			mesh->data.points[j].y = jo_int2fixed(d->y + (ASR(x * sin1024 + y * cos1024, 10)));
-			mesh->data.points[j].z = jo_int2fixed(z + where[i][2]);
-		}
-		/*
-		 * Fogged as the city is where it flies (the user, 2026-11-18: up the lift "the watchdogs are
-		 * very visible - but the city paths which they patrol isn't. The balance is not right"):
-		 * one level for all of it, its middle's, capped as the far roofs are (level_fog_capped).
-		 * Each polygon's Gouraud table set to it (object_fog_set_quad: none at level 0, as near).
-		 * The attributes are shared by the three drones: set again for each, before it's drawn
-		 */
-		{
-			const int level = level_fog_capped(d->x, d->y);
-
-			if (object_fog_enabled)
-				for (int k = 0; k < (int)mesh->data.polygon_count; ++k)
-					object_fog_set_quad(&mesh->data.attributes[k], level, level, level, level);
-		}
-		// Drawn here, by the master: handed to the slave it was worse (see above)
-		jo_3d_mesh_draw(mesh);
-		perf_part_add(PERF_DRONE_MODEL, model_frc);
+		j->mesh = shape == WATCHDOG_TIMER ? &timer_model : shape == WATCHDOG_EYE ? &eye_model : far ? &far_model : &model;
+		j->x = d->x;
+		j->y = d->y;
+		j->z = z;
+		j->turn = (jo_angle)(-(int)d->yaw);
+		j->level = (unsigned char)level_fog_capped(d->x, d->y);
+		j->gouraud = object_fog_enabled ? object_fog_quad(j->level, j->level, j->level, j->level) : 0;
+		j->seen = d->seen;
+		j->held = d->held;
+		perf_part_add(PERF_DRONE_MODEL, model_frc); // the master's share now: picking it out
 	}
 	// Its beam: the square pyramid (game/drone.h), the sides facing you see-through, its edges solid
 	{

@@ -11,9 +11,15 @@ void drone_draw_init(void);
 void drone_draw_prepare(const drone *drones, int count, const drone_box *boxes, int box_count);
 
 /*
- * A watchdog's drone (game/drone.h) where it is, and its beam (level_beam_draw). frame: counts up,
- * for the hover. In the world's matrix, on foot in the city
+ * A frame's drones, in the world's matrix, on foot in the city, between slave_draw_begin and
+ * slave_draw_end (slave_draw.h):
+ *     drone_draw_begin();
+ *     drone_draw(&d, frame);   // each: its model picked out if in view, its beam drawn (level_beam_draw)
+ *     drone_draw_models();     // the models picked out, handed to the slave SH-2 in one job
+ * frame: counts up, for the hover, the dashes and the ring's tick
  */
+void drone_draw_begin(void);
 void drone_draw(const drone *d, unsigned int frame);
+void drone_draw_models(void);
 
 #endif

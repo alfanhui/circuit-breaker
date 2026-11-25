@@ -1080,10 +1080,10 @@ void draw_3d(void)
 
 		// The landmarks are the first thing to go when VDP1 is short (game/draw_budget.h): on the
 		// horizon, the farthest. The skyline behind the towers always stays
-		// The slave's share of the city (level.c, grey_slave_job) reads level_view; the sky's ring
-		// cut changes it: the slave's done first. Only when it has one (level_city_shared)
-		if (level_city_shared)
-			slave_draw_wait();
+		// The slave's share of the city (level.c, grey_slave_job) reads level_view, and goes on while
+		// the sky's drawn: the sky's ring cut works on a copy of the view (level.c, landmark_view).
+		// (It waited for the slave here until 2026-11-24: ~16% of the master's frame in the bank's
+		// middle, once the slave had three blocks in four)
 		if (foot_cd_hub(&side, &wall, &middle, &in_lift))
 			level_sky_draw(side, wall, middle, sky_frame++, view_is_on_foot() ? PLACE_WORK_RAM : PLACE_ARENA, in_lift,
 						   draw_budget_allows(&budget, BUDGET_LANDMARKS));
@@ -1092,8 +1092,13 @@ void draw_3d(void)
 		// corridor its walls would hide them, and VDP1 has no depth to know that
 #if CITY_WATCHDOG
 		if (view_is_on_foot() && level_in_city())
+		{
+			// Each one's beam drawn here; their models picked out, then drawn by the slave (drone_draw.h)
+			drone_draw_begin();
 			for (int i = 0; i < CITY_WATCHDOGS; ++i)
 				drone_draw(&watchdogs[i], sky_frame);
+			drone_draw_models();
+		}
 #endif
 		perf_px_mark(PX_DRONE);
 	}

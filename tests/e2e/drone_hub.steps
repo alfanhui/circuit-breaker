@@ -1,0 +1,29 @@
+# A watchdog's drone seen from the CD block's hub (the bench's "hub q0", where its model and beam
+# cost the most: 2026-11-24). Booted on the hub's roof facing back towards the yard; stood still,
+# a shot every half second as the drone circles: its nose should lead its beam (drone_draw's matrix)
+boot_at 0EA0
+wait_up
+wait 2.0
+shot dh_00
+wait 0.5
+shot dh_01
+wait 0.5
+shot dh_02
+wait 0.5
+shot dh_03
+wait 0.5
+shot dh_04
+wait 0.5
+shot dh_05
+wait 0.5
+shot dh_06
+wait 0.5
+shot dh_07
+wait 0.5
+shot dh_08
+wait 0.5
+shot dh_09
+wait 0.5
+shot dh_10
+wait 0.5
+shot dh_11

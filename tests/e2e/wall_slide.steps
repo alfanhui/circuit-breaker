@@ -1,0 +1,34 @@
+# The city towers' piers as you walk (level.c, grey_side_add; 2026-11-24): the sides at the screen's
+# left and right run past you, so they cross the near plane. Cut there by the CPU, each kept the
+# whole texture and its piers slid along with you; given whole (as the arena's walls are), they
+# should stay where they are on the wall, moving across the screen only as the wall does. Shots a
+# few frames apart while walking ahead from the bank's middle (as city_walls.steps): compare a
+# pier's place on a side from one shot to the next
+boot_at 0880
+wait_up
+wait 3
+shot ws_00
+keydown up
+wait 0.2
+shot ws_01
+wait 0.15
+shot ws_02
+wait 0.15
+shot ws_03
+wait 0.15
+shot ws_04
+wait 0.15
+shot ws_05
+keyup up
+wait 0.5
+hold left 0.3
+wait 0.5
+shot ws_06
+keydown up
+wait 0.15
+shot ws_07
+wait 0.15
+shot ws_08
+wait 0.15
+shot ws_09
+keyup up

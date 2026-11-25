@@ -123,7 +123,7 @@ static void jump_goes_round_the_places(void)
 	CHECK(strcmp(line, "> Jump to ......... CD hub") == 0);
 }
 
-// The wireframe (main.c, jo_3d_set_wireframe): off at boot, the last line, R flips it
+// The wireframe (main.c, jo_3d_set_wireframe): off at boot, the line after "Jump to", R flips it
 static void wireframe_is_off_and_last(void)
 {
 	settings s;
@@ -131,7 +131,6 @@ static void wireframe_is_off_and_last(void)
 
 	settings_init(&s);
 	CHECK(!settings_on(&s, SETTING_WIREFRAME));
-	CHECK_EQ(SETTING_COUNT - 1, SETTING_WIREFRAME);
 	CHECK_EQ(SETTING_JUMP + 1, SETTING_WIREFRAME); // ("Jump to" stays six L's down: the films press that)
 	s.cursor = SETTING_WIREFRAME;
 	CHECK_EQ(SETTING_WIREFRAME, settings_change(&s));
@@ -140,8 +139,82 @@ static void wireframe_is_off_and_last(void)
 	CHECK(strcmp(line, "> Wireframe ........... on") == 0);
 }
 
+/*
+ * The watchdog's shape (drone_draw.c; the user, 2026-11-24: "too much like an actual drone", trial
+ * a timer and an eye between brackets): starts as features.h says, the last line (so "Jump to"
+ * stays where the films press for it), R goes drone, timer, eye and round again, each named
+ */
+static void the_watchdog_goes_through_three(void)
+{
+	settings s;
+	char line[SETTINGS_LINE_LENGTH + 1];
+
+	settings_init(&s);
+	CHECK_EQ(WATCHDOG_SHAPE, settings_value(&s, SETTING_WATCHDOG_SHAPE));
+	CHECK_EQ(8, SETTING_WATCHDOG_SHAPE); // the films press L eight times for it (watchdog_shapes.steps)
+	s.value[SETTING_WATCHDOG_SHAPE] = WATCHDOG_DRONE;
+	s.cursor = SETTING_WATCHDOG_SHAPE;
+	settings_line(&s, SETTING_WATCHDOG_SHAPE, line);
+	CHECK(strcmp(line, "> Watchdog ......... drone") == 0);
+	CHECK_EQ(SETTING_WATCHDOG_SHAPE, settings_change(&s));
+	CHECK_EQ(WATCHDOG_TIMER, settings_value(&s, SETTING_WATCHDOG_SHAPE));
+	settings_line(&s, SETTING_WATCHDOG_SHAPE, line);
+	CHECK(strcmp(line, "> Watchdog ......... timer") == 0);
+	settings_change(&s);
+	CHECK_EQ(WATCHDOG_EYE, settings_value(&s, SETTING_WATCHDOG_SHAPE));
+	settings_line(&s, SETTING_WATCHDOG_SHAPE, line);
+	CHECK(strcmp(line, "> Watchdog ....... eye [ ]") == 0);
+	settings_change(&s);
+	CHECK_EQ(WATCHDOG_DRONE, settings_value(&s, SETTING_WATCHDOG_SHAPE));
+}
+
+/*
+ * The city's walls (level.c, grey_side_add; the user, 2026-11-24: art deco piers, settled on after a
+ * trial against a grid): starts as features.h says, the last line, R goes grey, piers and back
+ */
+static void the_city_walls_go_grey_and_piers(void)
+{
+	settings s;
+	char line[SETTINGS_LINE_LENGTH + 1];
+
+	settings_init(&s);
+	CHECK_EQ(CITY_WALLS, settings_value(&s, SETTING_CITY_WALLS));
+	CHECK_EQ(9, SETTING_CITY_WALLS); // after the watchdog (8): the films press L nine times to it
+	s.value[SETTING_CITY_WALLS] = CITY_WALLS_GREY;
+	s.cursor = SETTING_CITY_WALLS;
+	settings_line(&s, SETTING_CITY_WALLS, line);
+	CHECK(strcmp(line, "> City walls ........ grey") == 0);
+	CHECK_EQ(SETTING_CITY_WALLS, settings_change(&s));
+	CHECK_EQ(CITY_WALLS_PIERS, settings_value(&s, SETTING_CITY_WALLS));
+	settings_line(&s, SETTING_CITY_WALLS, line);
+	CHECK(strcmp(line, "> City walls ....... piers") == 0);
+	settings_change(&s);
+	CHECK_EQ(CITY_WALLS_GREY, settings_value(&s, SETTING_CITY_WALLS));
+}
+
+// Freeze view: off at boot, last, on and off (level.c keeps your view for what's drawn while it's on)
+static void freeze_view_is_off_and_last(void)
+{
+	settings s;
+	char line[SETTINGS_LINE_LENGTH + 1];
+
+	settings_init(&s);
+	CHECK_EQ(SETTING_COUNT - 1, SETTING_FREEZE_VIEW);
+	CHECK(!settings_on(&s, SETTING_FREEZE_VIEW));
+	s.cursor = SETTING_FREEZE_VIEW;
+	settings_line(&s, SETTING_FREEZE_VIEW, line);
+	CHECK(strcmp(line, "> Freeze view ........ off") == 0);
+	settings_change(&s);
+	CHECK(settings_on(&s, SETTING_FREEZE_VIEW));
+	settings_line(&s, SETTING_FREEZE_VIEW, line);
+	CHECK(strcmp(line, "> Freeze view ......... on") == 0);
+}
+
 void run_settings_tests(void)
 {
+	freeze_view_is_off_and_last();
+	the_city_walls_go_grey_and_piers();
+	the_watchdog_goes_through_three();
 	wireframe_is_off_and_last();
 	jump_goes_round_the_places();
 	starts_as_features_h_says();

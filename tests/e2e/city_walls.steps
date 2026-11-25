@@ -1,0 +1,37 @@
+# The city towers' sides (features.h, CITY_WALLS; level.c, grey_side_add; 2026-11-24): art deco
+# piers with an orange strip along each roof's edge (the default), then grey, from the same spot in
+# the bank's middle, the camera not moved between them (a turn held for a time doesn't come back to
+# the same heading), so the readouts compare like for like: each shot 3 s after the switch, for the
+# second's fps and cpu. The menu's last line: START, L nine times to "City walls", R the other one
+# (the cursor stays there after). Then piers again, walked a little way ahead: close up, and looking
+# down beside a tall side (the screen's left and right edges lean then)
+boot_at 0880
+wait_up
+wait 3
+shot cw_piers
+press start
+wait 0.3
+press l 9
+press r
+wait 0.3
+shot cw_menu_grey
+press start
+wait 3
+shot cw_grey
+press start
+wait 0.3
+press r
+wait 0.3
+press start
+keydown up
+wait 0.8
+keyup up
+wait 2
+shot cw_piers_near
+keydown b
+wait 1.0
+shot cw_piers_near_down
+hold left 0.5
+wait 0.3
+shot cw_piers_near_down_left
+keyup b

@@ -865,6 +865,41 @@ static void watchdogs_init(void)
 	seen_glow_init(&watchdog_glow);
 }
 
+/*
+ * The watchdogs as targets the head can lock onto (game/target.h: enemies), the user, 2026-11-25:
+ * "The watchdogs arent lock targetable". A marker each, last in the list, moved to its drone every
+ * frame (watchdog_targets_follow). As enemies, one in sight and in reach takes every lock
+ */
+#if CITY_WATCHDOG
+static int watchdog_target_first = -1; // the first one's place in feet_targets; -1: not added
+
+static void watchdog_targets_add(void)
+{
+	watchdog_target_first = feet_targets.count;
+	for (int i = 0; i < CITY_WATCHDOGS; ++i)
+		if (!target_list_add(&feet_targets, watchdogs[i].x, watchdogs[i].y, watchdogs[i].z, TARGET_ENEMY))
+		{
+			watchdog_target_first = -1; // no room (TARGETS_MAX): none, rather than some
+			feet_targets.count = (unsigned char)(feet_targets.count - i);
+			return;
+		}
+}
+
+static void watchdog_targets_follow(void)
+{
+	if (watchdog_target_first < 0)
+		return;
+	for (int i = 0; i < CITY_WATCHDOGS; ++i)
+	{
+		target_marker *m = &feet_targets.markers[watchdog_target_first + i];
+
+		m->x = watchdogs[i].x;
+		m->y = watchdogs[i].y;
+		m->z = watchdogs[i].z;
+	}
+}
+#endif
+
 // Whether the watchdog's boxes are worked out (stand_up): the city's placed by the corridor
 static bool watchdog_ready = false;
 
@@ -932,6 +967,9 @@ static void stand_up(void)
 	checkpoint_at_lift = false;
 	corridor_walker_area(arena_corridor, &feet_area);
 	corridor_targets(arena_corridor, &feet_targets);
+#if CITY_WATCHDOG
+	watchdog_targets_add();
+#endif
 	target_lock_init(&feet_lock);
 }
 
@@ -987,6 +1025,9 @@ static void walk_step(unsigned short struck)
 	target_eye eye = feet_eye();
 	int head_yaw, head_pitch;
 
+#if CITY_WATCHDOG
+	watchdog_targets_follow(); // where they've flown to (last frame's move)
+#endif
 	target_frame(&feet_lock, &feet_targets, &eye, &feet_area); // let go of one out of reach
 	if (struck & DIGI_X)
 		target_press_side(&feet_lock, &feet_targets, &eye, &feet_area, -1);

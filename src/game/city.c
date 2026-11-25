@@ -192,12 +192,19 @@ static const city_drone_place patrol_entry[] = {
 	OVER(0, 12, 450, CITY_FACES_NORTH, 90),
 };
 
-// 2: back and forth along row C, the crossroads at column 4 to the corner at column 8, looking
-// down each junction's way in turn (south at 4, north at 6, south at 8: the way on to the CD block)
+/*
+ * 2: back and forth along row C, from the crossroads at column 4 to column 6, looking down each
+ * way in turn (south at 4, north at 5, south at 6). It went on to the corner at column 8 until
+ * 2026-11-24 (the user: "Move apart"): that stop was over the same block as the lift patrol's first
+ * (9, 13), 700 apart, so two watchdogs could be in view at once from the CD block's hub. At column 6
+ * it's ~1700 from the lift patrol's nearest stop. It didn't change the bench's "hub q0" (35 late
+ * to 34): what slows that view is the lift patrol's own watchdog, over the hub. The way on down
+ * column 8 is still watched: the lift patrol's (9, 13) looks back along it
+ */
 static const city_drone_place patrol_row_c[] = {
 	OVER(4, 12, 400, CITY_FACES_SOUTH, 90),
-	OVER(6, 12, 380, CITY_FACES_NORTH, 60),
-	OVER(8, 12, 300, CITY_FACES_SOUTH, 120),
+	OVER(5, 12, 390, CITY_FACES_NORTH, 60),
+	OVER(6, 12, 380, CITY_FACES_SOUTH, 120),
 };
 
 /*

@@ -1,0 +1,17 @@
+# Running up the corridor's stairs (the user, 2026-11-25: "Stairs cuts when running up it at speed"),
+# with a control: the flash check (glitch.py) over 3 s of the run along the flat floor before
+# them, then over 3 s of the run up them. A one-frame fault on the stairs well above the flat run's
+# count is the cut
+record
+wait_up
+wait 1.5
+keydown up
+wait 1.0
+flashes_from
+wait 3.0
+flashes_to flat
+wait 0.5
+flashes_from
+wait 3.0
+flashes_to stairs
+keyup up
