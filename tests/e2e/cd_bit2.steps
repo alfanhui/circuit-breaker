@@ -1,0 +1,290 @@
+# Bit as a companion (2026-11-28, the user: "like a parrot or companion ... subtlety move in the
+# bottom middle right corner of the player's view"), answering moves 0.2 to 2 s later or not at
+# all, and "YES!" on a part solved. The route of cd_bit_sound.steps (recorded: /out/sound.wav), but
+# bit switched on before the last power press, so the laser coming on gets its cheer; bursts of
+# shots (b2_NNN) through it, then a few moves, then stepping back and turning (its lag)
+record_sound
+wait_up
+wait 1
+press start
+wait 0.3
+press l
+press r
+press l 8
+press r 10
+wait 0.3
+press start
+wait 2.6
+keydown up
+wait 2.4
+keyup up
+wait 0.8
+shot power_00_arrived
+# 1: C1,C2 0,11
+press down
+press a
+wait 0.4
+shot power_01_c2_full
+# 2: C1,C2 7,4
+press right
+press down
+press a
+# 3: C1,C2 0,4
+press up
+press up
+press a
+# 4: C1,C2 4,0
+press down
+press down
+press a
+# 5: C1,C2 4,11
+press left
+press up
+press a
+# 6: C1,C2 7,8
+press right
+press down
+press a
+wait 0.4
+shot power_02_half_way
+# 7: C1,C2 0,8
+press up
+press up
+press a
+# 8: C1,C2 7,1
+press down
+press down
+press a
+# 9: C1,C2 0,1
+press up
+press up
+press a
+# 10: C1,C2 1,0
+press down
+press down
+press a
+# 11: C1,C2 1,11
+press left
+press up
+press a
+# 12: C1,C2 7,5
+press right
+press down
+press a
+# 13: C1,C2 0,5
+press up
+press up
+press a
+# 14: C1,C2 5,0
+press down
+press down
+press a
+# 15: C1,C2 5,11
+press left
+press up
+press a
+# 16: C1,C2 7,9
+press right
+press down
+shot b2_before_bit
+press right
+press right
+press right
+press right
+wait 0.3
+press a
+shot b2_000
+shot b2_001
+shot b2_002
+shot b2_003
+shot b2_004
+shot b2_005
+shot b2_006
+shot b2_007
+shot b2_008
+shot b2_009
+shot b2_010
+shot b2_011
+shot b2_012
+shot b2_013
+shot b2_014
+shot b2_015
+shot b2_016
+shot b2_017
+shot b2_018
+shot b2_019
+shot b2_020
+shot b2_021
+shot b2_022
+shot b2_023
+shot b2_024
+press left
+press left
+press left
+press left
+shot b2_025
+shot b2_026
+shot b2_027
+shot b2_028
+shot b2_029
+shot b2_030
+shot b2_031
+shot b2_032
+shot b2_033
+shot b2_034
+shot b2_035
+shot b2_036
+shot b2_037
+shot b2_038
+shot b2_039
+shot b2_040
+shot b2_041
+shot b2_042
+shot b2_043
+shot b2_044
+shot b2_045
+shot b2_046
+shot b2_047
+shot b2_048
+shot b2_049
+# the last power press: C2 at 9, the laser on: "YES!"
+press a
+shot b2_050
+shot b2_051
+shot b2_052
+shot b2_053
+shot b2_054
+shot b2_055
+shot b2_056
+shot b2_057
+shot b2_058
+shot b2_059
+shot b2_060
+shot b2_061
+shot b2_062
+shot b2_063
+shot b2_064
+shot b2_065
+shot b2_066
+shot b2_067
+shot b2_068
+shot b2_069
+shot b2_070
+shot b2_071
+shot b2_072
+shot b2_073
+shot b2_074
+shot b2_075
+shot b2_076
+shot b2_077
+shot b2_078
+shot b2_079
+# to the spindle (a yes, the TOC's speed)
+press right
+press right
+press right
+shot b2_080
+shot b2_081
+shot b2_082
+shot b2_083
+shot b2_084
+shot b2_085
+shot b2_086
+shot b2_087
+shot b2_088
+shot b2_089
+shot b2_090
+shot b2_091
+shot b2_092
+shot b2_093
+shot b2_094
+shot b2_095
+shot b2_096
+shot b2_097
+shot b2_098
+shot b2_099
+shot b2_100
+shot b2_101
+shot b2_102
+shot b2_103
+shot b2_104
+press right
+shot b2_105
+shot b2_106
+shot b2_107
+shot b2_108
+shot b2_109
+shot b2_110
+shot b2_111
+shot b2_112
+shot b2_113
+shot b2_114
+shot b2_115
+shot b2_116
+shot b2_117
+shot b2_118
+shot b2_119
+shot b2_120
+shot b2_121
+shot b2_122
+shot b2_123
+shot b2_124
+shot b2_125
+shot b2_126
+shot b2_127
+shot b2_128
+shot b2_129
+press left
+shot b2_130
+shot b2_131
+shot b2_132
+shot b2_133
+shot b2_134
+shot b2_135
+shot b2_136
+shot b2_137
+shot b2_138
+shot b2_139
+shot b2_140
+shot b2_141
+shot b2_142
+shot b2_143
+shot b2_144
+shot b2_145
+shot b2_146
+shot b2_147
+shot b2_148
+shot b2_149
+shot b2_150
+shot b2_151
+shot b2_152
+shot b2_153
+shot b2_154
+# stepped back, turning: it keeps by you, a little behind the turn
+press b
+wait 0.5
+keydown left
+shot b2_155
+shot b2_156
+shot b2_157
+shot b2_158
+shot b2_159
+shot b2_160
+shot b2_161
+shot b2_162
+shot b2_163
+shot b2_164
+shot b2_165
+shot b2_166
+keyup left
+shot b2_167
+shot b2_168
+shot b2_169
+shot b2_170
+shot b2_171
+shot b2_172
+shot b2_173
+shot b2_174
+shot b2_175
+shot b2_176
+shot bit2_end

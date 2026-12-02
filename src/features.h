@@ -44,6 +44,9 @@
 // with it and puts it back)
 #define BOOT_AT_TOWER -1
 
+// The "made with Jo Engine" logo before the menu is a makefile switch, BOOT_LOGO (it needs jo's
+// video module). It plays only when BOOT_ON_FOOT and BENCH are 0
+
 // --- What's drawn ----------------------------------------------------------------------------
 
 // The purple-to-pink sky above the walls. It's the second half of the floor's VDP2 screen (RBG0
@@ -63,25 +66,6 @@
 #define WALL_TRAIL_FOG true
 
 /*
- * Which shape a cycle is (main.c), at boot (pause menu). Four to choose from while we decide
- * (docs/BACKLOG.md)
- */
-#define CYCLE_RIBBON 0 // a ribbon twisting from level into the trail's upright edge
-#define CYCLE_TOKEN 1  // a diamond spinning on its point
-#define CYCLE_CURSOR 2 // a terminal's block cursor, blinking
-#define CYCLE_LINKED 3 // the token, joined to its trail by a still ribbon
-#define CYCLE_SHAPE CYCLE_LINKED
-
-/*
- * Which shape the city's watchdogs are (drone_draw.c), at boot (pause menu: "Watchdog"). The user,
- * 2026-11-24: the drone is "too much like an actual drone"; two to trial against it
- */
-#define WATCHDOG_DRONE 0 // the quadcopter: hull, arms, four rotors (61 polygons)
-#define WATCHDOG_TIMER 1 // a watchdog timer: a ring of segments round a core, going out as it holds you
-#define WATCHDOG_EYE 2	 // an eye between brackets: [ <> ]
-#define WATCHDOG_SHAPE WATCHDOG_TIMER
-
-/*
  * The city towers' sides (level.c, grey_side_add), at boot (pause menu: "City walls"). The user,
  * 2026-11-24: "dark textures with art deco style blue patterns". A stand-in (the arena's grid wall)
  * was trialled against art deco piers (tools/make_deco.py), and the piers were settled on, with
@@ -91,6 +75,15 @@
 #define CITY_WALLS_GREY 0  // flat greys, as before: the cheapest
 #define CITY_WALLS_PIERS 1 // dark navy, piers of blue light up each side, an orange line at the top
 #define CITY_WALLS CITY_WALLS_PIERS
+
+/*
+ * How the city's parts that haven't loaded yet look (pause menu: "Not loaded"; level.c,
+ * data_bus_add): the two data buses to High Work RAM, till the CD block's puzzle is solved. The user,
+ * 2026-11-29: "Do unread sectors and with togglable wireframe too"
+ */
+#define NOT_LOADED_SECTORS 0   // a row of grey sectors, as the disc's not read yet (cd_window.h), one flickering now and then
+#define NOT_LOADED_WIREFRAME 1 // the same sectors as outlines only: there, but not filled in
+#define NOT_LOADED NOT_LOADED_SECTORS
 
 // The city's towers' sides reach down to the board, not 900 under the eye (level.c, grey_side_add;
 // pause menu). Filmed both ways at the hub (hub.steps): no difference the films' own swing didn't swamp
@@ -148,18 +141,16 @@
  */
 #define GREY_ON_SLAVE 1
 
-// The debug readout, top left: fps, cpu, polygons, the cycle, the bots, the parts' costs (main.c,
-// debug_3d; pause menu). false: none, as a player would see it
-#define SHOW_DEBUG_TEXT true
-
 /*
- * The opening flight's debug lines (main.c, debug_flight), at the screen's top:
+ * The debug text (pause menu: "Debug text"): the readout, top left (main.c, debug_3d: fps, cpu,
+ * polygons, the cycle, the bots, the parts' costs), and the opening flight's lines at the screen's
+ * top (main.c, debug_flight):
  *     ARRIVE 2/4 overview>swoop 128 x2
  *     cycle 6400 500 cam 7100 1800 400
- * the segment playing (of 4), the keys it's between (game/intro_flight.c), the frame (of 512)
- * and how hurried it is (input.c); then where the cycle is, and the camera (x, y, height), to
- * place the keys by. false: no lines, as a player would see it (pause menu)
+ * the segment playing (of 4), the keys it's between (game/intro_flight.c), the frame (of 512) and
+ * how hurried it is (input.c); then where the cycle is, and the camera (x, y, height), to place the
+ * keys by. One switch for both since 2026-11-29 (they were two). false: none, as a player would see it
  */
-#define SHOW_FLIGHT_DEBUG true
+#define SHOW_DEBUG_TEXT true
 
 #endif

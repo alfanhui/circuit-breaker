@@ -6,6 +6,7 @@
 #include "game/walker.h"
 #include "game/target.h"
 #include "game/body.h"
+#include "game/podium.h" // your hands at the CD room's panel
 #include "game/city.h"
 #include "game/lift.h"
 #include "level.h"
@@ -14,6 +15,10 @@
 #include "features.h" // BOOT_SCENE, BOOT_ROUND, BOOT_ON_FOOT, BOOT_AT_HUB
 #include "game/settings.h" // the pause menu's switches
 #include "game/jumps.h"	   // and its "Jump to"'s places
+#include "game/warp.h"	   // the data bus's ride
+#include "warp_draw.h"
+#include "game/kept.h"  // Backup RAM's kept state: Zhou Xuefeng
+#include "kept_draw.h"
 #include "utils/perf.h"
 #include "game/bench.h" // BENCH: the views, and their counts
 
@@ -505,6 +510,7 @@ static void corridor_memory_release(void)
 		arena_corridor = JO_NULL;
 	}
 	corridor_meshes_release();
+	level_cd_room_memory_release(); // (the CD block room's, if it was held: level.h)
 }
 
 static scene current_scene(void)
@@ -692,10 +698,9 @@ void debug_pad1(void)
 
 /*
  * The pause menu (game/settings.h; main.c prints it): L moves to the next switch, R changes it.
- * Most switches are read where they're used, every frame, so changing one is all it takes; the
- * cycle's shape is a model built once, so it's built again
+ * Most switches are read where they're used, every frame, so changing one is all it takes; "Jump
+ * to" goes to the place at once
  */
-void load_player_model(void); // main.c (main.h: not included here, it includes this file's header)
 
 bool pause_menu_up = false;
 
@@ -717,8 +722,6 @@ static void pause_menu_input(unsigned short struck)
 	if (!(struck & DIGI_R))
 		return;
 	changed = settings_change(&game_settings);
-	if (changed == SETTING_CYCLE_SHAPE)
-		load_player_model();
 	// "Jump to": there at once (still paused: START plays on from there)
 	if (changed == SETTING_JUMP)
 		jump_to(settings_value(&game_settings, SETTING_JUMP));
@@ -937,6 +940,12 @@ static bool checkpoint_at_lift = false;
 // A watchdog has caught you this frame (walk_step): terminated, as a fall is
 static bool watchdog_caught = false;
 
+// The CD block's control room (below, by restart_on_foot)
+static bool in_cd_room;
+static bool at_panel, panel_armed; // (below, with the room)
+static bool city_loading;		   // (below, with the room)
+static void cd_room_leave(void);
+
 static void checkpoint_take(void)
 {
 	feet_checkpoint = player_feet;
@@ -971,6 +980,11 @@ static void stand_up(void)
 	watchdog_targets_add();
 #endif
 	target_lock_init(&feet_lock);
+	in_cd_room = false;
+	at_panel = false; // (the panel keeps its state)
+	panel_armed = true;
+	city_loading = false;
+	level_cd_room_memory_release();
 }
 
 /*
@@ -978,9 +992,19 @@ static void stand_up(void)
  * watchdogs back on their patrols from their first stops, the lift down, nothing locked. Work
  * RAM's loaded already (the hidden load was the breach's), so it's at once: no scene to enter
  */
+static void landing_end(void); // (the data bus's arrival, below)
+
+static void kept_leave(void); // (Backup RAM's kept state, below)
+static bool in_kept;
+
 static void restart_on_foot(void)
 {
+	landing_end(); // (caught or fallen mid-arrival: over)
+	if (in_kept)
+		kept_leave(); // (nothing catches you there: but a restart's always in the city)
 	player_feet = feet_checkpoint;
+	if (in_cd_room)
+		cd_room_leave(); // (nothing catches you up there: but a restart's always in the city)
 	watchdogs_init();
 	watchdog_caught = false;
 	lift_init(&cd_lift, city_tower_at(CITY_HUB_COLUMN, CITY_HUB_ROW)->height, CITY_LIFT_TOP);
@@ -989,6 +1013,363 @@ static void restart_on_foot(void)
 	target_lock_init(&feet_lock);
 	player1.bike.position = walker_position(&player_feet);
 	player1.bike.heading = (unsigned char)(((player_feet.yaw + 0x2000) >> 14) & 3);
+}
+
+/*
+ * The CD block's control room (game/cd_room.h; docs/CD_BLOCK.md): the lift's top. Once it's
+ * there you're in the room and the city's unloaded: what you stand on is the room's floor, walls
+ * and desk, not the city's roofs; the watchdogs hold where they are (they carry on when you're
+ * back down); nothing of the city's drawn (main.c) or there to lock onto. Stood on the pad, A sends
+ * the lift down, and the city's back as it goes (the hatch closes over you)
+ */
+static cd_room the_cd_room;
+static bool in_cd_room = false;
+/*
+ * Its strip lights (game/tube_light.h): dark as you rise into it, switched on as the lift stops at
+ * the top (or the pause menu's Jump to puts you there), so they flicker on round you. They stay
+ * on while you sink back down through the hatch, and go dark once you're below it: the next time
+ * up they flicker on again
+ */
+static tube_lights cd_room_lights;
+/*
+ * Its control panel (game/cd_panel.h) and whether you're stood at it. Step onto the strip in front
+ * of the desk (cd_room_at_panel) and you're at the panel: walking stops, you're eased to where you
+ * stand, square on (cd_room_settle), and the pad works the panel instead. B steps you back. You're
+ * then behind the strip (CD_ROOM_STAND), so you can walk again; it takes you only once you've been
+ * off it (armed), so the step back doesn't take you straight back in. The panel's state is kept
+ * however you leave: stepping back, the lift down, caught in the city (docs/CD_BLOCK.md)
+ */
+/*
+ * The city's memory while you're up there (the user, 2026-11-25: "Is the city taking up any RAM
+ * while in the CD ROM? If so, make it unallocated. Load it back in once the button is pressed and
+ * wait for it to be loaded before activating the elevator"). Arriving, the room takes a block of its
+ * own and the city's drawing memory is freed (level.h: its meshes, boxes and the slave's share).
+ * A on the pad calls the lift (game/lift.h: LIFT_CALLED, you're held on its pad) and starts the
+ * city's load, a step a frame (level_city_load_step); once it's all there the lift's told
+ * (lift_loaded) and goes, and the room's block is given back (the room's drawn in the towers'
+ * arrays as you sink). Any other way out (a restart, Jump to) loads it at once (cd_room_leave)
+ */
+static bool city_loading = false;
+
+static cd_panel the_cd_panel;
+static podium the_podium; // your hands on the podium at the panel (game/podium.h)
+static cd_puzzle the_cd_puzzle;		// what the panel's controls mean (game/cd_puzzle.h)
+static cd_window the_cd_window;		// and what its window and readout show (game/cd_window.h)
+static cd_manual the_cd_manual;		// the manual on the floor (game/cd_manual.h)
+static cd_bit the_cd_bit;			// bit, the helper (game/cd_bit.h): by you, now and then says yes or no
+static bool cd_manual_reach = false; // in your reach this step: its clip pulses
+static bool cd_panel_ready = false; // the_cd_panel (and its puzzle) set up: once, the first time up
+// At the panel the head's lifted a little (view_head_aim: + up), so from where you stand the
+// desk's top is at the screen's foot and the window's top near its top (cd_room.h, CD_ROOM_STAND)
+#define CD_PANEL_HEAD_PITCH JO_DEG_TO_ANGLE(8.0)
+static bool at_panel = false;
+static bool panel_armed = true;
+
+// The Saturn pad's bits as the panel reads them (game/cd_panel.h: its own, so it stays pure)
+static unsigned panel_pad(unsigned short pad)
+{
+	return ((pad & DIGI_LEFT) ? CD_PANEL_PAD_LEFT : 0) | ((pad & DIGI_RIGHT) ? CD_PANEL_PAD_RIGHT : 0) |
+		   ((pad & DIGI_UP) ? CD_PANEL_PAD_UP : 0) | ((pad & DIGI_DOWN) ? CD_PANEL_PAD_DOWN : 0) |
+		   ((pad & DIGI_A) ? CD_PANEL_PAD_A : 0) | ((pad & DIGI_B) ? CD_PANEL_PAD_B : 0) |
+		   ((pad & DIGI_L) ? CD_PANEL_PAD_L : 0) | ((pad & DIGI_R) ? CD_PANEL_PAD_R : 0);
+}
+
+static void cd_room_enter(void)
+{
+	cd_room_place(&the_cd_room, arena_corridor->side, arena_corridor->wall,
+				  (arena_corridor->across_min + arena_corridor->across_max) >> 1);
+	cd_room_area(&the_cd_room, &feet_area);
+	feet_targets.count = 0; // nothing of the city's to lock onto from in here
+#if CITY_WATCHDOG
+	watchdog_target_first = -1;
+#endif
+	target_lock_init(&feet_lock);
+	in_cd_room = true;
+	tube_lights_switch_on(&cd_room_lights);
+	// The city's freed, then the room's own memory taken, in its hole (level.h): nothing of the
+	// city's drawn till you're back down. (Here, in the game's step: the slave's done with the last
+	// frame's city, slave_draw_end)
+	corridor_meshes_release();
+	level_cd_room_memory_take();
+	if (!cd_panel_ready)
+	{
+		cd_panel_init(&the_cd_panel);
+		cd_puzzle_init(&the_cd_puzzle, &the_cd_panel); // the panel dark but for the power
+		cd_window_init(&the_cd_window);
+		cd_manual_init(&the_cd_manual);
+		cd_bit_init(&the_cd_bit, 0xB17u); // (its jug table worked out here, at the load: not in a frame)
+		podium_init(&the_podium);
+		cd_panel_ready = true;
+	}
+}
+
+static void cd_room_leave(void)
+{
+	// The city's memory back (the room's given back as it's taken: level_city_load_step), all at
+	// once if A's load hasn't done it: a frame's work
+	while (!level_city_load_step(arena_corridor))
+		;
+	city_loading = false;
+	level_cd_room_memory_release(); // (already, but for a corridor that's not open: nothing to load)
+	corridor_walker_area(arena_corridor, &feet_area);
+	corridor_targets(arena_corridor, &feet_targets);
+#if CITY_WATCHDOG
+	watchdog_targets_add();
+#endif
+	target_lock_init(&feet_lock);
+	in_cd_room = false;
+	at_panel = false; // (the panel keeps its state)
+	panel_armed = true;
+	the_cd_manual.held = false; // (a restart or Jump to while reading: it's back on the floor)
+	cd_manual_reach = false;
+}
+
+/*
+ * The room's drawn (main.c) while you're in it, and while the lift carries you with your eye above
+ * the hatch, going up or down: so it's there as you rise into it, not popped in at the top, and the
+ * city's back only once you're below the floor again
+ */
+const cd_room *foot_cd_room(void)
+{
+	if (!view_is_on_foot() || arena_corridor == JO_NULL)
+		return JO_NULL;
+	if (in_cd_room)
+		return &the_cd_room;
+	if (!lift_carries(&cd_lift))
+		return JO_NULL;
+	cd_room_place(&the_cd_room, arena_corridor->side, arena_corridor->wall,
+				  (arena_corridor->across_min + arena_corridor->across_max) >> 1); // (a few additions)
+	return walker_height(&player_feet) + walker_eye(&player_feet) >= the_cd_room.floor_z ? &the_cd_room : JO_NULL;
+}
+
+const tube_lights *foot_cd_room_lights(void)
+{
+	return &cd_room_lights;
+}
+
+int foot_cd_lift_height(void)
+{
+	return lift_height(&cd_lift);
+}
+
+const cd_panel *foot_cd_panel(void)
+{
+	return cd_panel_ready ? &the_cd_panel : JO_NULL;
+}
+
+const cd_window *foot_cd_window(void)
+{
+	return cd_panel_ready ? &the_cd_window : JO_NULL;
+}
+
+const cd_bit *foot_cd_bit(void)
+{
+	return cd_panel_ready ? &the_cd_bit : JO_NULL;
+}
+
+const cd_manual *foot_cd_manual(void)
+{
+	return cd_panel_ready ? &the_cd_manual : JO_NULL;
+}
+
+bool foot_cd_manual_in_reach(void)
+{
+	return cd_manual_reach && in_cd_room && view_is_on_foot();
+}
+
+bool foot_cd_solved(void)
+{
+	return cd_panel_ready && cd_puzzle_solved(&the_cd_puzzle);
+}
+
+bool foot_at_panel(void)
+{
+	return at_panel && in_cd_room && view_is_on_foot();
+}
+
+/*
+ * Backup RAM's kept state (game/kept.h; docs/STORY.md): Zhou Xuefeng performing his forms, alone
+ * under one light in the rain. For now "Jump to" "Xuefeng" takes you in (jump_to), from the Backup
+ * tower's top: the place is laid round where you stand, at that height. Going in, the city's freed
+ * (as the CD block's room frees it) and the place's own memory taken: his model and its
+ * animation from the CD, the floor's and the rain's meshes (kept_draw.h). Leaving (a jump, a
+ * restart), the place's given back first, then the city's taken again. Nothing of the city's here:
+ * no watchdogs, nothing to lock onto; 30 frames a second, as the city (framerate_follow)
+ */
+#define KEPT_RAIN_SEED 0x2A1u // the same rain every time (the films)
+static kept the_kept;
+static kept_rain *kept_rain_now = JO_NULL; // from the heap while you're there (1 KB)
+static bool in_kept = false;
+static int kept_fields = 0; // since you came in: his form's time (60 a second)
+
+static void kept_leave(void)
+{
+	kept_draw_release(); // its memory back first, then the city's taken in its place
+	if (kept_rain_now != JO_NULL)
+		jo_free(kept_rain_now);
+	kept_rain_now = JO_NULL;
+	if (!in_kept)
+		return;
+	in_kept = false;
+	while (!level_city_load_step(arena_corridor))
+		;
+	city_loading = false;
+	corridor_walker_area(arena_corridor, &feet_area);
+	corridor_targets(arena_corridor, &feet_targets);
+#if CITY_WATCHDOG
+	watchdog_targets_add();
+#endif
+	target_lock_init(&feet_lock);
+}
+
+static void kept_enter(void)
+{
+	kept_place(&the_kept, walker_position(&player_feet), walker_height(&player_feet));
+	corridor_meshes_release(); // the city's memory, freed: it's not drawn here
+	in_kept = true;			   // (from here a leave takes the city back)
+	kept_rain_now = (kept_rain *)jo_malloc(sizeof(kept_rain));
+	if (kept_rain_now == JO_NULL || !kept_draw_take(&the_kept))
+	{
+		kept_leave(); // no room, or no model on the disc: back to the city, where you were
+		return;
+	}
+	kept_area(&the_kept, &feet_area);
+	feet_targets.count = 0;
+#if CITY_WATCHDOG
+	watchdog_target_first = -1;
+#endif
+	target_lock_init(&feet_lock);
+	walker_init_at(&player_feet, kept_start(&the_kept), the_kept.floor_z, 0); // facing him (north)
+	player_feet.eye = WALKER_EYE;
+	kept_rain_init(kept_rain_now, &the_kept, kept_start(&the_kept), KEPT_RAIN_SEED);
+	kept_fields = 0;
+}
+
+// One field there: the rain falls, his form goes on (the walker's your own, as anywhere on foot)
+static void kept_step(void)
+{
+	kept_rain_step(kept_rain_now, &the_kept, walker_position(&player_feet));
+	++kept_fields;
+}
+
+const kept *foot_kept(int *fields, const kept_rain **rain)
+{
+	if (!in_kept || !view_is_on_foot())
+		return JO_NULL;
+	*fields = kept_fields;
+	*rain = kept_rain_now;
+	return &the_kept;
+}
+
+/*
+ * The data bus's ride to High Work RAM (game/warp.h): the loading screen for it. For now "Jump to"
+ * "data bus" starts it (jump_to), and it ends where it started, on Low's corner: High Work RAM
+ * isn't built, so there's nothing to load yet, and it's told so at once (warp_loaded): it cruises
+ * its least (WARP_CRUISE_MIN) and arrives. The pad does nothing on it; START still pauses
+ */
+#define BUS_RIDE_SEED 0x5A7u // the same ride every time (the films)
+static warp *bus_ride = JO_NULL; // from the heap while it runs (~2 KB: the program's space is nearly full)
+static bool on_bus = false;
+
+static void bus_ride_end(void)
+{
+	on_bus = false;
+	warp_draw_release();
+	if (bus_ride != JO_NULL)
+		jo_free(bus_ride);
+	bus_ride = JO_NULL;
+}
+
+static void bus_ride_start(void)
+{
+	bus_ride = (warp *)jo_malloc(sizeof(warp));
+	if (bus_ride == JO_NULL || !warp_draw_take())
+	{
+		bus_ride_end(); // no room (the heap's full): no ride, you stay where you are
+		return;
+	}
+	warp_init(bus_ride, BUS_RIDE_SEED);
+	warp_loaded(bus_ride); // the stand-in: nothing to load yet
+	on_bus = true;
+}
+
+/*
+ * Off the bus: the arrival (game/landing.h). You're stood where you land from its first field; the
+ * camera comes from behind you into your head, your body appearing ahead of it, and you drop onto a
+ * knee. The pad does nothing but skip it (any button but START); the walker and the watchdogs wait
+ * (breach_step returns before them), so nothing can catch you as you arrive
+ */
+static landing bus_landing = {LANDING_DONE, 0};
+
+// The camera and the eye for the landing's field (the view's offset 0 once it's over)
+static void landing_view(void)
+{
+	int dx, dy;
+
+	landing_behind(&bus_landing, player_feet.yaw, &dx, &dy);
+	view_behind(dx, dy);
+	// Kneeling, the eye's down: the walker's own, so it straightens up from there once it's yours
+	// (over, it's left where the kneel had it: the walker raises it)
+	if (landing_on(&bus_landing))
+		player_feet.eye = (unsigned char)landing_eye(&bus_landing);
+	view_on_foot(player_feet.yaw, 0, landing_looks_down(&bus_landing) ? -1 : 0,
+				 -walker_height(&player_feet) - (walker_eye(&player_feet) - WALKER_EYE_RIDING));
+	view_follow(&player1.bike);
+}
+
+static void landing_end(void)
+{
+	landing_skip(&bus_landing);
+	view_behind(0, 0);
+}
+
+static void landing_field(unsigned short struck)
+{
+	if ((struck & (unsigned short)~DIGI_START) != 0)
+		landing_skip(&bus_landing); // a press: stood there now
+	else
+		landing_step(&bus_landing);
+	landing_view(); // (over: the camera at your eye, the eye where the kneel left it)
+}
+
+bool foot_landing_outside(int *ahead_x, int *ahead_y, int *glow)
+{
+	if (!landing_on(&bus_landing))
+	{
+		*ahead_x = *ahead_y = 0;
+		*glow = 256;
+		return false;
+	}
+	landing_behind(&bus_landing, player_feet.yaw, ahead_x, ahead_y);
+	*glow = landing_glow(&bus_landing);
+	return !landing_inside(&bus_landing);
+}
+
+// One field of it; over, off the bus where you got on, and arriving
+static void bus_ride_step(void)
+{
+	warp_step(bus_ride);
+	if (warp_done(bus_ride))
+	{
+		bus_ride_end();
+		landing_start(&bus_landing);
+	}
+}
+
+const warp *foot_bus_ride(void)
+{
+	return on_bus ? bus_ride : JO_NULL;
+}
+
+bool foot_city_loading(void)
+{
+	return city_loading && view_is_on_foot();
+}
+
+bool foot_cd_room_prompt(void)
+{
+	return in_cd_room && !city_loading && view_is_on_foot() &&
+		   cd_room_facing_button(&the_cd_room, walker_position(&player_feet), player_feet.yaw);
 }
 
 // Where you look from, for targeting: your eye, where your body faces and where the view looks
@@ -1049,6 +1430,78 @@ static void walk_step(unsigned short struck)
 	controls.look_x = 0;
 	controls.look_y = (signed char)(((held & DIGI_Y) != 0) - ((held & DIGI_B) != 0));
 	/*
+	 * Up in the CD block's room, at its panel: the pad works the panel (game/cd_panel.h), not you.
+	 * Each press gives one thing (an event), sounded here; then the puzzle (game/cd_puzzle.h) reads
+	 * it, answers (the meters, the lamps, which controls work) and says what came of it, sounded
+	 * too (a read's done or failed). Stepping onto the strip in front of the desk takes you there
+	 * (armed: you've been off it since you last stepped back); B steps you back
+	 */
+	if (in_cd_room && !BENCH)
+	{
+		const world_point at = walker_position(&player_feet);
+		int result = CD_PUZZLE_NOTHING; // the puzzle's, this frame (only if it stepped)
+
+		/*
+		 * The manual on the floor (game/cd_manual.h): stood near it and facing it, A picks it up;
+		 * held, you're stood still reading, the pad turns its pages, and B (or A on the last page)
+		 * puts it back. Not at the panel (the pad's the panel's there), not from the pad (A there
+		 * sends the lift down). A press it takes is taken: nothing else gets it this step
+		 */
+		if (!at_panel)
+		{
+			cd_manual_reach = !cd_room_on_pad(&the_cd_room, at) &&
+							  cd_manual_in_reach(cd_room_manual_point(&the_cd_room), at, player_feet.yaw);
+			cd_manual_step(&the_cd_manual, cd_manual_reach, panel_pad(struck));
+			sound_manual(the_cd_manual.event);
+			if (the_cd_manual.held || the_cd_manual.event != CD_MANUAL_NONE)
+			{
+				struck = 0;
+				controls.turn = 0;
+				controls.move = 0;
+				controls.strafe = 0;
+				controls.look_y = 0;
+			}
+		}
+		if (!at_panel && panel_armed && cd_room_at_panel(&the_cd_room, at))
+		{
+			at_panel = true;
+			panel_armed = false;
+			struck = 0; // (the step that takes you there isn't a press on the panel)
+		}
+		if (at_panel)
+		{
+			const unsigned pressed = panel_pad(struck);
+
+			cd_panel_step(&the_cd_panel, pressed, panel_pad(held));
+			// Your hands on the podium: the left nudged the way the d-pad went, the right down on a button
+			podium_step(&the_podium,
+						((pressed & CD_PANEL_PAD_RIGHT) ? 1 : 0) - ((pressed & CD_PANEL_PAD_LEFT) ? 1 : 0),
+						((pressed & CD_PANEL_PAD_UP) ? 1 : 0) - ((pressed & CD_PANEL_PAD_DOWN) ? 1 : 0),
+						(pressed & (CD_PANEL_PAD_A | CD_PANEL_PAD_B | CD_PANEL_PAD_L | CD_PANEL_PAD_R)) != 0);
+			sound_panel(the_cd_panel.event, cd_panel_controls()[the_cd_panel.event_control].kind);
+			cd_puzzle_step(&the_cd_puzzle, &the_cd_panel);
+			sound_puzzle(the_cd_puzzle.result);
+			result = the_cd_puzzle.result;
+			if (the_cd_panel.event == CD_PANEL_LEFT)
+				at_panel = false; // you walk again from the next step
+			controls.turn = 0;
+			controls.move = 0;
+			controls.strafe = 0;
+			controls.look_y = 0;
+		}
+		else if (!cd_room_at_panel(&the_cd_room, at))
+			panel_armed = true;
+		// The window, every frame up there: the disc turns whether you're at the panel or not
+		cd_window_step(&the_cd_window, &the_cd_puzzle, &the_cd_panel, result);
+		// Bit, every frame up there too, after the panel and the puzzle (it hears their event and
+		// result): it keeps you company wherever you are, and talks only while you're at the panel
+		cd_bit_step(&the_cd_bit, &the_cd_puzzle, &the_cd_panel, at_panel);
+		if (the_cd_bit.retired)
+			the_cd_panel.value[CD_PANEL_BIT] = 0; // (the puzzle solved: it's switched itself off, the switch shows it)
+		if (the_cd_bit.said != CD_BIT_SAID_NOTHING)
+			sound_bit(the_cd_bit.said, the_cd_bit.answer, the_cd_bit.pitch);
+	}
+	/*
 	 * The CD block's lift: stood on the pad in the middle of its hub's roof, it takes you (no
 	 * button: game/lift.h). While it has you, you're kept on the pad at its height, and the pad is
 	 * the only floor there is: you can turn and look, not walk. The one-roof area is the feet's
@@ -1065,11 +1518,27 @@ static void walk_step(unsigned short struck)
 
 		const bool was_carried = lift_carries(&cd_lift);
 
+		// Up in the CD block's room, stood on the pad facing the post's button: A takes the lift back
+		// down, and the city's back as it goes (the button pulses then: main.c tells level.c)
+		if (in_cd_room && !city_loading && (struck & DIGI_A) && cd_room_facing_button(&the_cd_room, at, player_feet.yaw))
+		{
+			lift_send_down(&cd_lift); // called: you're held on it till the city's loaded
+			city_loading = true;
+		}
+		// The city's load, a step a frame; done, the lift goes, and you're out of the room
+		if (city_loading && level_city_load_step(arena_corridor))
+		{
+			lift_loaded(&cd_lift);
+			cd_room_leave();
+		}
 		lift_update(&cd_lift, on_pad);
 		// Taken up: the lift's pad is your checkpoint now (WORK_RAM.md: the watchdog's fed there), as
-		// you are on it, at its foot
-		if (!was_carried && lift_carries(&cd_lift))
+		// you are on it, at its foot. (Only going up: going back down starts at the top)
+		if (!was_carried && cd_lift.state == LIFT_UP)
 			checkpoint_take();
+		// At the top: you're in the CD block's room, free to step off the pad
+		if (cd_lift.state == LIFT_HELD && !in_cd_room)
+			cd_room_enter();
 		if (lift_carries(&cd_lift))
 		{
 			const unsigned short count = feet_area.count;
@@ -1099,6 +1568,16 @@ static void walk_step(unsigned short struck)
 		}
 		else
 			walker_update(&player_feet, controls, &feet_area);
+		// The room's lights: on in their scripts while you're up there or sinking from it; dark once
+		// you're back below. Each strike a tink (the starter), from the very step that flashes it
+		if (!in_cd_room && !lift_carries(&cd_lift))
+			tube_lights_off(&cd_room_lights);
+		tube_lights_step(&cd_room_lights);
+		if (cd_room_lights.struck)
+			sound_play_tube_strike(cd_room_lights.struck & 1 ? TUBE_LIGHT_PANEL : TUBE_LIGHT_HATCH);
+		// At the panel: eased to where you stand, square on (after the walker's own update)
+		if (at_panel)
+			cd_room_settle(&the_cd_room, &player_feet);
 	}
 	// The cycle's position stands in for yours: the camera, culling and the walls all go by it.
 	// Its heading is the quarter turn nearest your facing, for anything that only knows those
@@ -1110,6 +1589,10 @@ static void walk_step(unsigned short struck)
 	view_on_foot(player_feet.yaw, controls.look_x, controls.look_y,
 				 walker_bob(&player_feet) + walker_dip(&player_feet) + walker_step_lag(&player_feet) -
 					 walker_height(&player_feet) - (walker_eye(&player_feet) - WALKER_EYE_RIDING));
+	// At the panel the head's lifted a little (the view eases to it): the desk's top at the
+	// screen's foot, the window and the panel's two sides above (CD_ROOM_STAND)
+	if (at_panel)
+		view_head_aim(0, CD_PANEL_HEAD_PITCH);
 	/*
 	 * The drones fly, and their beams look for your eye (after this frame's move). Seen, the beam
 	 * turns red (drone_draw.c), the screen glows (main.c) and it chases you; kept in its beam long
@@ -1127,7 +1610,8 @@ static void walk_step(unsigned short struck)
 		// frames none does), and only once a frame. -1: not asked yet
 		int on_hub = -1;
 
-		for (int i = 0; i < CITY_WATCHDOGS; ++i)
+		// Up in the CD block's room the city's unloaded: they hold where they are till you're back
+		for (int i = 0; i < CITY_WATCHDOGS && !in_cd_room && !in_kept; ++i)
 		{
 			drone *d = &watchdogs[i];
 			bool sees;
@@ -1181,12 +1665,26 @@ bool foot_body_state(body_state *s, int *yaw, int *feet)
 		s->mode = BODY_RISE;
 		return true;
 	case BREACH_ON_FOOT:
+		// Off the data bus: stood, pulled back into yourself, down on a knee (game/landing.h)
+		if (landing_on(&bus_landing))
+		{
+			s->mode = landing_body_mode(&bus_landing);
+			*yaw = player_feet.yaw;
+			*feet = walker_height(&player_feet);
+			return true;
+		}
 		// A move first: a vault over is in the air too, and a climb's a walk on top
 		s->mode = walker_move(&player_feet) == WALKER_MOVE_VAULT   ? BODY_VAULT
 				  : walker_move(&player_feet) == WALKER_MOVE_CLIMB ? BODY_CLIMB
 				  : player_feet.falling							   ? BODY_AIR
 				  : walker_sliding(&player_feet)				   ? BODY_SLIDE
 																   : BODY_MOVING;
+		// At the CD room's panel: your hands on the podium (game/podium.h)
+		if (s->mode == BODY_MOVING && foot_at_panel())
+		{
+			s->mode = BODY_CONSOLE;
+			podium_hands(&the_podium, s->hold);
+		}
 		s->stride = player_feet.stride;
 		s->speed = player_feet.forward;
 		s->side = player_feet.side; // a side-step (L / R): the body shuffles that way
@@ -1237,7 +1735,7 @@ static void hidden_load_work(void)
 {
 	// The arena's left behind: its memory goes back to jo's heap (scene_memory.h), for Work RAM's
 	arena_memory_release();
-	load_corridor_glass();
+	level_breach_close();
 	corridor_walker_area(arena_corridor, &feet_area);
 }
 
@@ -1260,6 +1758,22 @@ static void breach_step(unsigned short struck)
 
 	if ((struck & (unsigned short)~DIGI_START) != 0)
 		breach_get_up(&arena_breach);
+	if (arena_breach.phase == BREACH_ON_FOOT && on_bus)
+	{
+		bus_ride_step(); // on the data bus: the ride, not you (you stand where you got on)
+		// Its last field: the camera behind you for the arrival, now (it wasn't moved on the ride:
+		// its first frame after showed the view from before it, bus_ride.steps' recording)
+		if (!on_bus)
+			landing_view();
+		return;
+	}
+	if (arena_breach.phase == BREACH_ON_FOOT && landing_on(&bus_landing))
+	{
+		landing_field(struck); // arriving off it: the camera, not you
+		return;
+	}
+	if (arena_breach.phase == BREACH_ON_FOOT && in_kept)
+		kept_step(); // (then you walk as anywhere)
 	if (arena_breach.phase == BREACH_ON_FOOT)
 	{
 		const int walker_frc = jo_time_get_frc(); // the debug line's "wk" (utils/perf.h)
@@ -1575,7 +2089,38 @@ static void bench_step(void)
  * choppier motion, not as the whole game running slow (it used to: at 45 fps, 75% speed).
  * At most FRAME_STEPS_MAX steps: a very slow frame mustn't bring on even more work.
  */
-#define FRAME_STEPS_MAX 3
+#define FRAME_STEPS_MAX 4 // (at 30 fps a frame's 2 steps: a late one 3, and one more spare)
+
+/*
+ * The frame rate (jo_core_set_framerate: johannes-fetz/joengine#116). The user, 2026-11-28: "make
+ * city area 30fps". The arena and the CD block's room hold 60 (the room: "I don't want to revert to
+ * 30fps if this scene can handle 60 well"); everything from the designed crash on (the code screen,
+ * the tear, the corridor, the city on foot, the lift's ride) runs at 30, every image shown two
+ * fields: twice the CPU and VDP1 time a picture, where the city's views were late at 60.
+ *
+ * Decided here, once a frame, from where you are, not at each way in and out (Jump to, the bench,
+ * a restart, BOOT_ON_FOOT, the lift both ways: one place can't miss any of them). jo changes it at
+ * once, waiting for the VDP1 images already sent. The first change to 2 shows one black field (jo
+ * measures VDP1's erase then, once for the screen mode): it falls on the crash's code screen, black
+ * already (breach.h, BREACH_CODE), or at boot on foot.
+ *
+ * The game keeps its speed: it steps as many times as fields went by (gamepad_input), 2 a frame at
+ * 30. What's counted in drawn frames (a pulse's clock) counts by jo_core_get_framerate() instead
+ */
+static void framerate_follow(void)
+{
+	// 60 on the data bus's ride too (the user, 2026-11-29: "Probably can switch to 60fps just for the
+	// data bus"): its streaks are lines on black, ~22% of a frame at 30 (bus_ride.steps)
+	// Back to 30 as it goes dark at its end (warp_dark): the change's field without VDP1's picture
+	// falls on black
+	const bool riding = on_bus && !warp_dark(bus_ride);
+	// (Backup RAM's kept state at 30 too: Zhou alone is ~25 ms of the second CPU's frame, more than a
+	// field: at 60 it was 48 fps, the master waiting for it 13-15 ms a frame. kept_form.steps, 2026-11-30)
+	const int wanted = arena_breach.phase != BREACH_NONE && !in_cd_room && !riding ? 2 : 1;
+
+	if (wanted != jo_core_get_framerate())
+		jo_core_set_framerate(wanted); // (false only with JO_FRAMERATE_DYNAMIC or jo's transparency layer: neither here)
+}
 
 void gamepad_input(void)
 {
@@ -1617,6 +2162,7 @@ void gamepad_input(void)
 	// The cycle's motor (sound.h): while it's you riding, and moving. Not the loop's ride in the
 	// opening, not crashed (its speed's 0 then), not through the breach or on foot
 	sound_engine(!spectating && player1.bike.speed > 0 && arena_breach.phase == BREACH_NONE, player1.bike.boost);
+	framerate_follow(); // (for the next frame: where this one's steps left you)
 }
 
 /*
@@ -1676,6 +2222,11 @@ static void jump_to(int place)
 
 	if (place == JUMP_NONE)
 		return;
+	if (on_bus)
+		bus_ride_end(); // a jump from the ride: off it
+	landing_end();		// (or from its arrival)
+	if (in_kept)
+		kept_leave(); // (or from Backup RAM's kept state: the city back first)
 	if (arena_breach.phase != BREACH_ON_FOOT)
 	{
 		arena_rounds.number = ROUND_COUNT - 1; // as init_players does, booting on foot
@@ -1689,6 +2240,23 @@ static void jump_to(int place)
 	feet_checkpoint = player_feet;
 	checkpoint_at_lift = false;
 	restart_on_foot(); // the watchdogs, the lift, the lock: as starting again there
+	/*
+	 * The CD block's room: up its lift already, as if it had just arrived (the ride's 8.5 s). The
+	 * checkpoint's its pad below, as a ride up leaves it (checkpoint_take); you face the panel
+	 */
+	if (place == JUMP_CD_ROOM)
+	{
+		checkpoint_at_lift = true;
+		cd_lift.state = LIFT_HELD;
+		cd_lift.frames = 0;
+		cd_room_enter();
+		player_feet.z = the_cd_room.floor_z << WALKER_SUB_SHIFT;
+		player_feet.yaw = the_cd_room.facing_panel;
+	}
+	if (place == JUMP_BUS)
+		bus_ride_start();
+	if (place == JUMP_KEPT)
+		kept_enter(); // round where you stand: the Backup tower's top
 }
 
 void init_players(void)

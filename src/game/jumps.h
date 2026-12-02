@@ -26,6 +26,12 @@ typedef enum
 	JUMP_CD_HUB,  // the CD block's hub, short of its lift's pad
 	JUMP_BACKUP,  // Backup RAM's hub
 	JUMP_SCSP,	  // the sound's hub (the SCSP)
+	JUMP_CD_ROOM, // up the CD block's lift, in its control room (game/cd_room.h): its pad below, on the
+				  // hub, where jump_where puts you; input.c takes you up (new places go last: films press R)
+	JUMP_BUS,	  // the north data bus's end, on Low's corner (column 0, row 0): input.c starts its ride
+				  // (game/warp.h) at once, until the bus has a way on of its own
+	JUMP_KEPT,	  // Backup RAM's kept state, Zhou Xuefeng's forms (game/kept.h): input.c takes you in from
+				  // the Backup tower's top, where jump_where puts you, until it has a way in of its own
 	JUMP_COUNT
 } jump_place;
 

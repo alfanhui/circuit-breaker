@@ -1,0 +1,84 @@
+# A tower's side close by, seen at every angle (the user, 2026-11-29: "the texture goes horizontal
+# when close to wall looking at it from an angle"; level.c, level_face_textured: frustum_quad_turn).
+# On 0660 beside the guard 0670 (400 higher) as wall_along.steps, walked up to it, then turned a
+# little at a time all the way round with a shot each step: the piers must stay upright in every one
+boot_at 0660
+wait_up
+wait 1.5
+hold left 0.85
+keydown up
+wait 1.2
+keyup up
+wait 0.3
+shot wg_00
+hold right 0.14
+wait 0.15
+shot wg_01
+hold right 0.14
+wait 0.15
+shot wg_02
+hold right 0.14
+wait 0.15
+shot wg_03
+hold right 0.14
+wait 0.15
+shot wg_04
+hold right 0.14
+wait 0.15
+shot wg_05
+hold right 0.14
+wait 0.15
+shot wg_06
+hold right 0.14
+wait 0.15
+shot wg_07
+hold right 0.14
+wait 0.15
+shot wg_08
+hold right 0.14
+wait 0.15
+shot wg_09
+hold right 0.14
+wait 0.15
+shot wg_10
+hold right 0.14
+wait 0.15
+shot wg_11
+hold right 0.14
+wait 0.15
+shot wg_12
+hold right 0.14
+wait 0.15
+shot wg_13
+hold right 0.14
+wait 0.15
+shot wg_14
+hold right 0.14
+wait 0.15
+shot wg_15
+hold right 0.14
+wait 0.15
+shot wg_16
+hold right 0.14
+wait 0.15
+shot wg_17
+hold right 0.14
+wait 0.15
+shot wg_18
+hold right 0.14
+wait 0.15
+shot wg_19
+hold right 0.14
+wait 0.15
+shot wg_20
+hold right 0.14
+wait 0.15
+shot wg_21
+hold right 0.14
+wait 0.15
+shot wg_22
+hold right 0.14
+wait 0.15
+shot wg_23
+hold right 0.14
+wait 0.15

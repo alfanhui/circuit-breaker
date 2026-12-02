@@ -51,9 +51,21 @@ void run_sky_slide_tests(void);
 void run_near_first_tests(void);
 void run_seen_glow_tests(void);
 void run_jumps_tests(void);
+void run_warp_tests(void);
+void run_landing_tests(void);
+void run_kept_tests(void);
 void run_screen_wall_tests(void);
 void run_fastmath_tests(void);
 void run_floor_hides_tests(void);
+void run_cd_room_tests(void);
+void run_tube_light_tests(void);
+void run_cd_panel_tests(void);
+void run_cd_puzzle_tests(void);
+void run_cd_bit_tests(void);
+void run_cd_window_tests(void);
+void run_cd_manual_tests(void);
+void run_glow_bar_tests(void);
+void run_podium_tests(void);
 
 int main(void)
 {
@@ -105,9 +117,21 @@ int main(void)
 	run_near_first_tests();
 	run_seen_glow_tests();
 	run_jumps_tests();
+	run_warp_tests();
+	run_landing_tests();
+	run_kept_tests();
 	run_screen_wall_tests();
 	run_fastmath_tests();
 	run_floor_hides_tests();
+	run_cd_room_tests();
+	run_tube_light_tests();
+	run_cd_panel_tests();
+	run_cd_puzzle_tests();
+	run_cd_bit_tests();
+	run_cd_window_tests();
+	run_cd_manual_tests();
+	run_glow_bar_tests();
+	run_podium_tests();
 
 	printf("\n%d checks, %d failed\n", test_checks, test_failures);
 	return test_failures == 0 ? 0 : 1;

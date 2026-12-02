@@ -1,0 +1,56 @@
+# Backup RAM's kept state, walked round: Zhou from the side, from behind (the lamp's side: he's lit
+# from the front there), stood on his pool of light, and the pause menu over it (the only way out)
+wait_boot
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press start
+wait 2.5
+shot kround_0_start
+press start
+wait 0.5
+shot kround_1_paused
+press start
+wait 0.5
+shot kround_2_unpaused
+hold right 0.7
+hold up 1.1
+hold left 0.7
+wait 0.2
+shot kround_3_east
+hold up 1.6
+hold left 0.7
+wait 0.2
+shot kround_4_north_west
+hold left 0.35
+wait 0.2
+shot kround_5_behind
+hold up 0.9
+wait 0.2
+shot kround_6_on_pool
+hold down 0.4
+wait 1.5
+shot kround_7_later

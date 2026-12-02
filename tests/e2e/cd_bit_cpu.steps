@@ -1,0 +1,108 @@
+# (Written for bit's first take: flying about, a word 6 to 14 s apart. Since 2026-11-28 it keeps by
+# you and answers a move 0.2 to 2 s later or not at all, so the waits below no longer line up with its
+# words: cd_bit2.steps films the new one)
+# cd_bit.steps with the debug text on (cd_window_cpu.steps' way): the master CPU at the panel with bit
+# off, flying, and talking (its first word comes ~6.5 s after it wakes: seeded, the same each run)
+wait_up
+wait 1
+press start
+wait 0.3
+press r 10
+wait 0.3
+press start
+wait 2.6
+keydown up
+wait 2.4
+keyup up
+wait 0.8
+shot power_00_arrived
+# 1: C1,C2 0,11
+press down
+press a
+wait 0.4
+shot power_01_c2_full
+# 2: C1,C2 7,4
+press right
+press down
+press a
+# 3: C1,C2 0,4
+press up
+press up
+press a
+# 4: C1,C2 4,0
+press down
+press down
+press a
+# 5: C1,C2 4,11
+press left
+press up
+press a
+# 6: C1,C2 7,8
+press right
+press down
+press a
+wait 0.4
+shot power_02_half_way
+# 7: C1,C2 0,8
+press up
+press up
+press a
+# 8: C1,C2 7,1
+press down
+press down
+press a
+# 9: C1,C2 0,1
+press up
+press up
+press a
+# 10: C1,C2 1,0
+press down
+press down
+press a
+# 11: C1,C2 1,11
+press left
+press up
+press a
+# 12: C1,C2 7,5
+press right
+press down
+press a
+# 13: C1,C2 0,5
+press up
+press up
+press a
+# 14: C1,C2 5,0
+press down
+press down
+press a
+# 15: C1,C2 5,11
+press left
+press up
+press a
+# 16: C1,C2 7,9
+press right
+press down
+press a
+wait 0.6
+shot power_03_powered
+press right
+press right
+press right
+wait 0.3
+wait 2.5
+shot cpu_bit_0_off
+press right
+wait 0.3
+press a
+wait 2.5
+shot cpu_bit_1_flying
+wait 1.2
+shot cpu_bit_2_flying
+wait 1.2
+shot cpu_bit_3_flying
+wait 1.0
+shot cpu_bit_4_talking
+wait 0.5
+shot cpu_bit_5_talking
+wait 1.0
+shot cpu_bit_6_after

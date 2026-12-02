@@ -163,7 +163,9 @@ void perf_frame_start(void)
 
 void perf_frame_end(void)
 {
-	int cpu = (unsigned short)(jo_time_get_frc() - frame_frc) * 100 / FRC_COUNTS_PER_VBLANK;
+	// Of the frame's time: one field at 60 fps, two at 30 (input.c, framerate_follow). One division a
+	// frame, as before
+	int cpu = (unsigned short)(jo_time_get_frc() - frame_frc) * 100 / (FRC_COUNTS_PER_VBLANK * jo_core_get_framerate());
 
 	// The polygons jo passed on to VDP1 this frame (the debug line shows it a frame late). Read
 	// here: jo-engine 2026 zeroes its counts once the frame's commands are sent, before the next

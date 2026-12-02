@@ -234,6 +234,8 @@ static jo_angle view_roll = 0;
 // person (view_breach)
 static int breach_dip = 0;
 static int breach_drop = 0;
+// Off the data bus (game/landing.h): the camera this far from your eye, whole units (view_behind)
+static int behind_x = 0, behind_y = 0;
 
 // The opening flight: its frame (-1: not flying), where the cycle began, the point easing after
 // the cycle (lead ahead of it, along x), the FOV as last set, frames to the fog's next rebuild,
@@ -310,6 +312,7 @@ static void apply_view(const cycle *c)
 	view_roll = 0;
 	breach_dip = 0;
 	breach_drop = 0;
+	behind_x = behind_y = 0;
 	on_foot = false; // until the next view_on_foot
 	look_pitch_target = 0;
 	look_pitch_now = 0;
@@ -635,6 +638,12 @@ void view_breach(int roll, int dip, int drop)
 	view_roll = (jo_angle)roll;
 	breach_dip = dip;
 	breach_drop = drop;
+}
+
+void view_behind(int dx, int dy)
+{
+	behind_x = dx;
+	behind_y = dy;
 }
 
 void view_spectate_shift(int dx)
@@ -1061,8 +1070,9 @@ void view_follow(const cycle *c)
 	}
 	else if (first_person)
 	{
-		view_x = c->position.x;
-		view_y = c->position.y;
+		// (off the data bus, behind you: 0 otherwise)
+		view_x = c->position.x - behind_x;
+		view_y = c->position.y - behind_y;
 
 		// Ease-out: a big swing on the frame of the turn, settling over the next few (turn_ease.h)
 		if (view_linear_turn)

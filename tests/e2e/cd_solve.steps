@@ -1,0 +1,247 @@
+# The CD block, slice 6 (docs/CD_BLOCK.md, "Built in slices"): the whole puzzle solved in the game,
+# end to end. "Jump to" CD room, walk to the panel, then the planner's way through: the jugs to 9
+# (the laser on), focus, the TOC read and its grid put out, A, B, then C with its two stops for the
+# grid. A shot after each move (solve_NN_...). The presses between the two marker lines are made by
+# tests/test_cd_puzzle.c (the_film_plays_it_through) from the real panel and puzzle: don't edit
+# them by hand. If the panel or the puzzle changes, that test fails and writes this film as it
+# should be to tests/build/cd_solve.steps.
+#
+# Then, solved: the window's loop (the disc's sectors going green, then the two data buses on the
+# city's map: cd_window.h, "Solved"), shot through a turn of it. Back from the panel, back to the
+# pad, turned to the post's button, A: the lift goes down, turned to the south bus and held there,
+# a shot a second: its sectors go green from Low's end, then it's loaded, data running along it
+# (level.c, data_bus_add)
+wait_up
+wait 1
+press start
+wait 0.3
+press l
+press r
+press l 8
+press r 10
+wait 0.3
+press start
+wait 2.6
+keydown up
+wait 2.4
+keyup up
+wait 0.8
+shot solve_start
+# --- the presses: made by tests/test_cd_puzzle.c (the_film_plays_it_through) ---
+wait 0.3
+press down
+press a
+press right
+press down
+press a
+press up 2
+press a
+press right
+press left
+press a
+press left
+press up
+press a
+press right
+press down
+press a
+press up 2
+press a
+press right
+press left
+press a
+press up 2
+press a
+press right
+press left
+press a
+press left
+press up
+press a
+press right
+press down
+press a
+press up 2
+press a
+press right
+press left
+press a
+press left
+press up
+press a
+press right
+press down
+press a
+wait 0.5
+shot solve_00_powered
+press right 3
+press up
+press r 5
+press down
+press left 2
+press r 14
+press up
+press down
+keydown a
+wait 1.3
+keyup a
+wait 0.3
+wait 0.5
+shot solve_01_damaged
+press left
+press a
+press right 2
+press a
+press left
+press down
+press a
+press right 2
+press a
+press left 2
+press down
+press a
+press down
+press a
+wait 0.5
+shot solve_02_repaired
+press left 5
+press r
+press right
+press r 4
+press right
+press l 2
+press up
+press down
+keydown a
+wait 1.3
+keyup a
+wait 0.3
+wait 0.5
+shot solve_03_file_a
+press up
+press left
+press right
+press r 2
+press right
+press r 5
+press right
+press l 3
+press up
+press down
+keydown a
+wait 1.3
+keyup a
+wait 0.3
+wait 0.5
+shot solve_04_file_b
+press up
+press left
+press right
+press r 3
+press right
+press r 6
+press right
+press l 4
+press up
+press down
+keydown a
+wait 1.3
+keyup a
+wait 0.3
+wait 0.5
+shot solve_05_damaged
+press down
+press a
+press right 2
+press a
+press left 3
+press down
+press a
+press right
+press a
+press right 2
+press down
+press a
+press left 2
+press down
+press a
+press right 2
+press a
+wait 0.5
+shot solve_06_repaired
+press left
+press up 4
+keydown a
+wait 1.3
+keyup a
+wait 0.3
+wait 0.5
+shot solve_07_damaged
+press down
+press a
+press down
+press a
+press right
+press a
+press right
+press a
+press left 2
+press down
+press a
+press left
+press down
+press a
+press right 2
+press a
+press right
+press a
+wait 0.5
+shot solve_08_repaired
+press left
+press up 4
+keydown a
+wait 1.3
+keyup a
+wait 0.3
+wait 0.5
+shot solve_09_solved
+# --- end of the presses ---
+wait 0.5
+shot solved_loop_0
+wait 1
+shot solved_loop_1
+wait 1
+shot solved_loop_2
+wait 1
+shot solved_loop_3
+wait 1
+shot solved_loop_4
+wait 1
+shot solved_loop_5
+wait 1
+shot solved_loop_6
+press b
+wait 0.5
+keydown down
+wait 2.1
+keyup down
+wait 0.5
+hold left 1.0
+wait 0.3
+shot solved_post
+press a
+wait 2
+hold left 1.0
+shot ride_0
+wait 1
+shot ride_1
+wait 1
+shot ride_2
+wait 1
+shot ride_3
+wait 1
+shot ride_4
+wait 1
+shot ride_5
+wait 1
+shot ride_6

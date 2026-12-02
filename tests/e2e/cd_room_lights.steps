@@ -1,0 +1,35 @@
+# The CD block room's strip lights (game/tube_light.h; docs/CD_BLOCK.md, "The light"): "Jump to" CD
+# room switches them on as you arrive. Dark first, then the tube over the pad strikes (from 0.57 s,
+# held from 1.2 s), then the one over the panel (from 1.57 s, held from 2.4 s), each flashing and
+# going out a few times. The sound's recorded (/out/sound.wav): a strike for each flash, then silence once they hold. A look
+# up at the tubes at the end
+record_sound
+wait_up
+wait 1
+press start
+wait 0.3
+press r 10
+wait 0.3
+press start
+wait 0.2
+shot lights_0_dark
+wait 0.42
+shot lights_1_hatch_strikes
+wait 0.25
+shot lights_2_between
+wait 0.71
+shot lights_3_panel_strikes
+wait 0.25
+shot lights_4_flicker
+wait 1.0
+shot lights_5_on
+keydown y
+wait 0.8
+shot lights_6_up
+keyup y
+hold left 0.5
+keydown y
+wait 0.8
+shot lights_7_up_turned
+keyup y
+wait 1.0

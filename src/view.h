@@ -93,6 +93,9 @@ void view_rumble(int strength);
 // the floor (jo_angle) and how far the eye's dropped, each frame of it. Back to 0 when the game
 // starts again (view_init)
 void view_breach(int roll, int dip, int drop);
+// Off the data bus (game/landing.h), 1st person: the camera (dx, dy) whole units back from your
+// eye (landing_behind), each frame of it, then 0, 0. Back to 0 at view_init too
+void view_behind(int dx, int dy);
 // Spectating: move the camera dx along x at once, with the cycle (the prologue's loop jumping
 // back to its start, input.c), so the jump doesn't show as a pan
 void view_spectate_shift(int dx);

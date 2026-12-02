@@ -1,0 +1,36 @@
+newmtl brow
+Kd 0.100 0.080 0.070
+jo_light 0
+jo_sort min
+newmtl collar
+Kd 0.070 0.070 0.090
+jo_light 1
+newmtl cuff
+Kd 0.620 0.600 0.550
+jo_light 1
+newmtl eye
+Kd 0.060 0.050 0.045
+jo_light 0
+jo_sort min
+newmtl frog
+Kd 0.620 0.600 0.550
+jo_light 1
+jo_sort min
+newmtl hair
+Kd 0.040 0.035 0.030
+jo_light 0
+newmtl jacket
+Kd 0.070 0.070 0.090
+jo_light 1
+newmtl lip
+Kd 0.360 0.200 0.160
+jo_light 1
+newmtl pants
+Kd 0.060 0.060 0.070
+jo_light 1
+newmtl shoes
+Kd 0.030 0.030 0.035
+jo_light 1
+newmtl skin
+Kd 0.520 0.380 0.280
+jo_light 1

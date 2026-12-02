@@ -1,0 +1,32 @@
+# The CD block's disc from below, not yet mended (the user, 2026-11-28: "show red sectors, maybe
+# flashing, to show that its not working quite right"): "Jump to" CD room, the lift straight down
+# again (A on its pad), then looking up from the hub's roof at the disc over it. Shots 0.15 s apart
+# across a few flashes (16 frames a beat)
+wait_up
+wait 1
+press start
+wait 0.3
+press r 10
+wait 0.3
+press start
+wait 1.5
+press a
+wait 10
+shot disc_00_down
+keydown y
+wait 1
+shot disc_01
+wait 0.15
+shot disc_02
+wait 0.15
+shot disc_03
+wait 0.15
+shot disc_04
+keyup y
+hold left 0.6
+keydown y
+wait 0.8
+shot disc_05
+wait 0.15
+shot disc_06
+keyup y

@@ -1,0 +1,139 @@
+# The CD block's puzzle, layer 1 (game/cd_puzzle.h; docs/CD_BLOCK.md): "Jump to" CD room with the
+# debug text off, walk to the panel. It's dark but for the power (a press on the rest buzzes:
+# tests/test_cd_puzzle.c). Then the fewest presses to power the laser, the solver's 16 (tests/test_cd_puzzle.c): C2
+# charged, poured into C1, C1 dumped ... until C2 holds 9. The laser's on (the glassy strike) and
+# the rest of the panel lights: its buttons' faces, the dials' pointers. Then layer 2 and the TOC:
+# the focus dial to 5 (the S meter's needle swings and settles at 0), the spindle to zone 0's speed
+# (14), the focus lock held till its gauge is full: the TOC's read (the strike) and B's entry's
+# damaged, so the parity grid lights. The solver's 6 lamps put it out. The sound's recorded
+record_sound
+wait_up
+wait 1
+press start
+wait 0.3
+press l
+press r
+press l 8
+press r 10
+wait 0.3
+press start
+wait 2.6
+keydown up
+wait 2.4
+keyup up
+wait 0.8
+shot puzzle_00_dark
+# 1: C1,C2 0,11
+press down
+press a
+wait 0.4
+shot puzzle_01_c2_full
+# 2: C1,C2 7,4
+press right
+press down
+press a
+# 3: C1,C2 0,4
+press up
+press up
+press a
+# 4: C1,C2 4,0
+press down
+press down
+press a
+# 5: C1,C2 4,11
+press left
+press up
+press a
+# 6: C1,C2 7,8
+press right
+press down
+press a
+# 7: C1,C2 0,8
+press up
+press up
+press a
+# 8: C1,C2 7,1
+press down
+press down
+press a
+# 9: C1,C2 0,1
+press up
+press up
+press a
+# 10: C1,C2 1,0
+press down
+press down
+press a
+# 11: C1,C2 1,11
+press left
+press up
+press a
+# 12: C1,C2 7,5
+press right
+press down
+press a
+# 13: C1,C2 0,5
+press up
+press up
+press a
+# 14: C1,C2 5,0
+press down
+press down
+press a
+# 15: C1,C2 5,11
+press left
+press up
+press a
+# 16: C1,C2 7,9
+press right
+press down
+press a
+wait 0.6
+shot puzzle_02_powered
+# Layer 2: the focus dial (the cursor's way: the panel's own neighbours)
+press right
+press right
+press right
+press up
+press r 5
+wait 0.6
+shot puzzle_03_focused
+# The spindle, at zone 0's speed
+press down
+press left
+press left
+press r 14
+wait 0.5
+# The focus lock, held: a read
+press up
+press down
+keydown a
+wait 0.5
+shot puzzle_04_reading
+wait 0.8
+keyup a
+wait 0.3
+shot puzzle_05_toc_grid
+# The TOC's damaged sector: lamps 0, 2, 5, 7, 9, 13 (each flips its row and column)
+press left
+press a
+press right
+press right
+press a
+press left
+press down
+press a
+wait 0.2
+shot puzzle_06_flipping
+press right
+press right
+press a
+press left
+press left
+press down
+press a
+press down
+press a
+wait 0.4
+shot puzzle_07_repaired
+wait 1

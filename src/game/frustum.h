@@ -117,6 +117,19 @@ unsigned frustum_classify_box(const frustum *f, frustum_point centre, frustum_po
 int frustum_clip(const frustum *f, unsigned planes, const frustum_point *in, int n, frustum_point *out);
 
 /*
+ * A textured quad cut into a quad again (frustum_clip): which of the cut corners its first should be.
+ * VDP1 has no UV coordinates: it puts the texture's top left on a quad's first corner, so the cut
+ * one must start where the one asked for started, or the texture turns a quarter. frustum_clip keeps
+ * the order round but may start the list elsewhere (where corner 0 was cut off). Returns the turn r
+ * (0 .. 3) for which cut[(k + r) & 3] lies nearest asked[k] for all four k together.
+ * All four, not only the first (the rule till 2026-11-29): a tower's side close by at an angle has
+ * its near foot far below the screen, so its cut corner there is high above it, and the far end's
+ * cut foot was nearer the first corner (the user: "the texture goes horizontal when close to wall
+ * looking at it from an angle"). 16 distances, adds and compares: no multiply, no division
+ */
+int frustum_quad_turn(const frustum_point *asked, const frustum_point *cut);
+
+/*
  * The view in a mirror (level.c draws the corridor again, reflected, behind the glass you broke
  * through). A mirror standing across axis 0 (x) or 1 (y) at that coordinate: every point there,
  * p, is seen where its reflection is, p' (that axis: 2 x mirror - p). Drawing the world reflected is

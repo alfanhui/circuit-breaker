@@ -1,0 +1,45 @@
+# The CD block's control room, slice 1 (docs/CD_BLOCK.md; game/cd_room.h): "Jump to" CD room (the
+# menu's sixth line, the tenth place), stood on the lift's pad facing the panel. Walk the length of
+# the room to the panel (stood at it: slice 2, cd_panel.steps), B to step back from it, a look round,
+# then backwards to the pad (from where you stand at the panel, backing off at ~155 a second: 2.1 s).
+# Facing the panel there, A does nothing (the post's button is behind you: it works only faced,
+# cd_room_facing_button). Turned left 135 degrees to it (tests/test_cd_room.c prints where it is: 35 to 44 64ths of a turn right),
+# on the screen, it pulses (no prompt: the room shows it); A: it
+# flickers while the city loads, then the lift goes down into the city again
+wait_up
+wait 1
+press start
+wait 0.3
+press r 10
+wait 0.3
+press start
+wait 1.5
+shot room_00_arrived
+keydown up
+wait 2.5
+keyup up
+wait 0.5
+shot room_01_panel
+press b
+wait 0.5
+hold left 0.7
+wait 0.5
+shot room_02_turned
+hold right 0.7
+keydown down
+wait 2.1
+keyup down
+wait 0.5
+shot room_03_pad
+press a
+wait 0.5
+shot room_03a_not_faced
+hold left 1.0
+wait 0.3
+shot room_03a_faced
+press a
+shot room_03b_loading
+wait 2
+shot room_04_going_down
+wait 8
+shot room_05_down

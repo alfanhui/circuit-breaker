@@ -10,11 +10,16 @@
 #include "game/body.h"
 #include "game/frustum.h"
 #include "game/drone.h" // drone_box
+#include "game/cd_room.h" // the CD block's control room
+#include "game/tube_light.h" // its strip lights
+#include "game/cd_panel.h"	 // its control panel
+#include "game/cd_window.h"	 // and its window and readout
+#include "game/cd_manual.h"	 // and the manual on its floor
 
 void load_arena_textures(void);
-// The broken glass over the hole behind you, from the disc: loaded in the hidden load at the
-// breach (input.c), not at start-up. Only once
-void load_corridor_glass(void);
+// The hole behind you closed by a dark pane (add_breach_pane): from the hidden load at the breach
+// (input.c) on. (It was the broken glass's four textures till 2026-11-29)
+void level_breach_close(void);
 void init_arena_walls(void);
 
 // Call inside view_push_world_matrix(). Draws the wall pieces inside view (see view_cull.h),
@@ -32,6 +37,9 @@ void draw_arena_walls(const world_rect *view, const world_point *eye, const wall
 // with the corridor's doorway onto the city added to it as planes (level.c: grey_portal).
 // free_camera: the debug camera (no cuts: everything's drawn)
 void level_view_begin(const corridor *passage, bool free_camera);
+// That view (after level_view_begin): its eye and its directions, for what's placed by the camera
+// (bit, by your shoulder: cd_bit_draw.c)
+const frustum *level_camera(void);
 /*
  * SG-9: straight after level_view_begin, before anything of the world's drawn. If a box's side near
  * you covers the whole screen (game/screen_wall.h), jo leaves out every polygon further than it
@@ -69,6 +77,12 @@ void level_mirror_end(const corridor *passage, const wall_clip_camera *camera);
  */
 void level_body_set(body *b, body_state *state, int yaw, int feet);
 void level_body_clear(void);
+/*
+ * Off the data bus (game/landing.h), before level_body_set each frame (and 0, 0, 256, false
+ * otherwise): the body's eye ahead of the camera's by (ahead_x, ahead_y) whole units, its head
+ * drawn (the camera's behind it), at a glow from 0 (not drawn) to 256 (as it is)
+ */
+void level_body_arrival(int ahead_x, int ahead_y, int glow, bool head);
 void level_body_draw(bool own_eyes);
 
 // Call inside view_push_world_matrix(), after the floor and before the walls: the corridor's
@@ -98,6 +112,8 @@ void draw_arena_surround(int rise, bool cutaway);
 // extras: the landmarks and the A-bus too (false: the draw budget's left them out). The skyline and
 // the CD block's disc are always drawn
 void level_sky_draw(int side, int wall, int middle, unsigned int frame, int place, bool in_lift, bool extras);
+// Whether the CD block's disc is mended (its puzzle solved): till then three of its sectors flash red
+void level_cd_mended(bool mended);
 
 // You were moved by (dx, dy) in one frame (a round's layout rising, the loop slid to the middle):
 // the sky goes with you, so it doesn't jump, and eases back (game/sky_slide.h)
@@ -106,6 +122,51 @@ void level_sky_slide(int dx, int dy);
 // Whether you're on foot out past the corridor's doorway, in the city (as of the frame last
 // drawn): the floor's the circuit board there (main.c), and the towers stand on it
 bool level_in_city(void);
+
+// The CD block's control room (game/cd_room.h), drawn in place of the city once you're up its lift
+// pad_z: the lift's pad's height now (at the floor once it's up; under it, rising, in its shaft);
+// light: each strip light's level this frame (game/tube_light.h: TUBE_LIGHT_TUBES of them)
+// panel: its control panel (game/cd_panel.h), JO_NULL before you've first been up; cursor: you're
+// stood at it, so its cursor's shown
+// button: the post's button by the pad, 0 lit, 1 pulsing (you're stood on the pad: A sends the lift
+// down), 2 flickering (the city's being loaded: the lift goes once it is)
+// window: what the panel's window and readout show (game/cd_window.h), JO_NULL with panel
+// manual: the manual's clipboard on the floor (game/cd_manual.h), 0 not there (you're holding it),
+// 1 lying, 2 lying in your reach (its clip pulses: A picks it up)
+void level_cd_room_draw(const cd_room *room, int pad_z, const unsigned char *light, const cd_panel *panel, bool cursor,
+						int button, const cd_window *window, int manual);
+
+// The manual held up to read (game/cd_manual.h): its page over the view, a texel a pixel. Every
+// frame (JO_NULL, or not held: nothing, and its sprite's given back). Its page's picture is drawn
+// when it's picked up and at each turn, a sprite of its own only while it's held
+void level_cd_manual_draw(const cd_manual *manual);
+
+// The tubes' glow, a halo round each on VDP2 (jo's glow.h): after level_cd_room_draw, with the
+// world's matrix still current. light as level_cd_room_draw's. It hides the rotating floor while
+// it's on: level_cd_room_glows_off every frame you're not up there
+void level_cd_room_glows(const cd_room *room, const unsigned char *light);
+void level_cd_room_glows_off(void);
+// Builds the glows' cells in VDP2's memory, once (a frame's work): at a load, not as you arrive
+void level_cd_room_glows_prepare(void);
+
+/*
+ * The CD block room's memory, and the city's (docs/CD_BLOCK.md): up there the city's drawing memory
+ * is freed (corridor_meshes_release, scene_memory.h) and the room takes a block of its own; going
+ * down the room's is given back and the city's loaded again, a step a frame (level_city_load_step:
+ * true once it's all there). Freed before taken, both ways, and taken first fit: each goes into the
+ * hole the other left, so the city's blocks go back where they were
+ */
+void level_cd_room_memory_take(void);
+void level_cd_room_memory_release(void);
+bool level_city_load_step(const corridor *passage);
+
+// Where they are now and how big (the debug line: that the city goes back where it was)
+typedef struct
+{
+	const void *city, *city_slave, *room; // JO_NULL: not held
+	int city_bytes, room_bytes;
+} level_memory;
+void level_memory_report(level_memory *r);
 
 /*
  * A watchdog drone's beam (drone_draw.c, game/drone.h): a square pyramid, the sides that face the

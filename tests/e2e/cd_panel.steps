@@ -1,0 +1,76 @@
+# The CD block room's panel, slice 2 (game/cd_panel.h; docs/CD_BLOCK.md): "Jump to" CD room with the
+# debug text off (L, R: the menu's second line), the lights up, then walk to the panel: stood at it,
+# square on, the cursor on C1's charge button. Each kind of control in turn, as the cursor finds
+# them: a button's flash, the hold's gauge, the focus dial's needle swinging past and settling,
+# three parity lamps, bit's switch (along the seek row under the window), the seek dials and the
+# sled's knob, the sled pushed past its end (a buzz). B steps back; walking on takes you back to
+# it, the panel as you left it (the lamps lit, the dials where they were, the cursor on the sled).
+# The sound's recorded (/out/sound.wav): a click for each.
+# Since slice 3 (game/cd_puzzle.h) the panel's dark until the laser's powered, so past the first
+# button these presses are denied (a buzz, nothing moves): cd_puzzle.steps powers it first
+record_sound
+wait_up
+wait 1
+press start
+wait 0.3
+press l
+press r
+press l 8
+press r 10
+wait 0.3
+press start
+wait 2.6
+keydown up
+wait 2.4
+keyup up
+wait 0.8
+shot panel_00_stance
+press a
+shot panel_01_pressed
+press right
+press right
+keydown a
+wait 0.5
+shot panel_02_hold
+wait 0.8
+keyup a
+press up
+press r 5
+shot panel_03_focus_swing
+wait 0.6
+shot panel_04_focus_settled
+press down
+press down
+press a
+press right
+press a
+press down
+press a
+wait 0.3
+shot panel_05_lamps
+press down
+press down
+press left 3
+press a
+wait 0.3
+shot panel_06_bit
+press left
+press r 6
+press left
+press r 3
+press left
+press r 4
+shot panel_07_seek_swing
+wait 0.8
+shot panel_08_seek
+press l 6
+wait 0.3
+press b
+wait 0.6
+shot panel_09_stepped_back
+keydown up
+wait 1.0
+keyup up
+wait 0.8
+shot panel_10_back_again
+wait 1

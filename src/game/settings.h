@@ -12,23 +12,21 @@
  * two fogs set the VDPs up once at boot (an image loaded, tables made, quads given Gouraud), so
  * they stay build switches, and so do the boot ones (by the time you can pause, you've booted).
  *
- * A switch is a small number: 0 / 1 for off / on, or which of a few (the cycle's shape, 0 to 3).
+ * A switch is a small number: 0 / 1 for off / on, or which of a few ("Jump to"'s places).
  */
 
 typedef enum
 {
-	SETTING_DEBUG_TEXT,		// the debug readout, top left (main.c, debug_3d)
-	SETTING_FLIGHT_TEXT,	// the opening flight's debug lines (main.c, debug_flight)
+	SETTING_JUMP,			// on foot, a place to jump to (game/jumps.h): each R the next, and you're there. First:
+							// it's the most used (and the films press R from here: tests/test_settings.c)
+	SETTING_DEBUG_TEXT,		// the debug readout, top left (main.c, debug_3d), and the opening flight's lines (debug_flight)
 	SETTING_SFX,			// the sound effects (sound.h)
-	SETTING_CYCLE_SHAPE,	// ribbon / token / cursor / linked (features.h, CYCLE_SHAPE)
 	SETTING_CITY_SIDES,		// the city's tower sides down to the board (level.c)
 	SETTING_NO_TERMINATION, // a crash only stops the cycle (also Z while paused)
-	SETTING_JUMP,			// on foot, a place to jump to (game/jumps.h): each R the next, and you're there
 	SETTING_WIREFRAME,		// every polygon as its outline: what's drawn behind what (main.c; LEVELS.md)
-	SETTING_WATCHDOG_SHAPE, // drone / timer / eye [ ] (features.h, WATCHDOG_SHAPE; drone_draw.c). New ones
-							// go after: "Jump to" stays six L's down and this eight, where the films press
 	SETTING_CITY_WALLS,		// grey / piers on the city towers' sides (features.h, CITY_WALLS; level.c)
 	SETTING_FREEZE_VIEW,	// paused (the debug camera), what's drawn is still what your view sends: fly round it (level.c)
+	SETTING_NOT_LOADED,		// sectors / wireframe: how the city's parts not loaded yet look (features.h, NOT_LOADED; level.c)
 	SETTING_COUNT
 } setting;
 
@@ -48,8 +46,8 @@ void settings_init(settings *s);
 // L: the cursor to the next switch, round from the last to the first
 void settings_next(settings *s);
 
-// R: the switch under the cursor to its next value (off -> on -> off; a shape to the next one).
-// Returns which switch changed, for anything that has to follow it (a new cycle model)
+// R: the switch under the cursor to its next value (off -> on -> off; a place to the next one).
+// Returns which switch changed, for anything that has to follow it ("Jump to" goes there)
 setting settings_change(settings *s);
 
 // That one switch to its next value, wherever the cursor is (Z: no termination)

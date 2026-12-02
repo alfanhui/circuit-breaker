@@ -26,6 +26,9 @@ static const jump_spot spots[JUMP_COUNT] = {
 	{"CD hub", true, CITY_HUB_COLUMN, CITY_HUB_ROW, 150, CITY_FACES_OUT}, // input.c's HUB_SHORT_OF_PAD
 	{"Backup", true, CITY_BACKUP_COLUMN, CITY_BACKUP_ROW, 150, CITY_FACES_OUT},
 	{"SCSP", true, 14, 14, 0, CITY_FACES_OUT},
+	{"CD room", true, CITY_HUB_COLUMN, CITY_HUB_ROW, 0, CITY_FACES_OUT}, // the lift's pad (input.c: up)
+	{"data bus", true, 0, 0, 0, CITY_FACES_NORTH},						  // facing the bus (input.c: its ride)
+	{"Xuefeng", true, CITY_BACKUP_COLUMN, CITY_BACKUP_ROW, 0, CITY_FACES_NORTH},		  // (input.c: into the kept state)
 };
 
 const char *jump_name(int place)

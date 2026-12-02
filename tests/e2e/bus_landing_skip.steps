@@ -1,0 +1,43 @@
+# Off the data bus (game/landing.h), interrupted: paused and played on as you appear, then a button
+# as the camera's pulled in skips the arrival (stood at once, the camera at your eye). The film's
+# frames show whether either leaves a wrong frame
+record
+wait_boot
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press start
+wait 4.9
+press start
+wait 0.4
+shot skip_00_paused
+press start
+wait 0.6
+shot skip_01_played_on
+wait 0.1
+press a
+wait 0.1
+shot skip_02_skipped
+wait 0.8
+shot skip_03_after

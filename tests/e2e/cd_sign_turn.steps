@@ -1,0 +1,48 @@
+# The CD block room's "ROM" in pieces (level.c, cd_room_sign): the user, 2026-11-28: "'ROM' text pops
+# in and out of view when turning". "Jump to" CD room, walked halfway up the room, then turned right
+# a little at a time past the right wall's "ROM": each shot should show whatever part of it is on the
+# screen (whole before; a piece at a time now, "RO" and "M", each gone only when it's well off it)
+wait_up
+wait 1
+press start
+wait 0.3
+press r 10
+wait 0.3
+press start
+wait 3.5
+hold up 0.6
+wait 0.3
+shot turn_00
+hold right 0.12
+wait 0.15
+shot turn_01
+hold right 0.12
+wait 0.15
+shot turn_02
+hold right 0.12
+wait 0.15
+shot turn_03
+hold right 0.12
+wait 0.15
+shot turn_04
+hold right 0.12
+wait 0.15
+shot turn_05
+hold right 0.12
+wait 0.15
+shot turn_06
+hold right 0.12
+wait 0.15
+shot turn_07
+hold right 0.12
+wait 0.15
+shot turn_08
+hold right 0.12
+wait 0.15
+shot turn_09
+hold right 0.12
+wait 0.15
+shot turn_10
+hold right 0.12
+wait 0.15
+shot turn_11

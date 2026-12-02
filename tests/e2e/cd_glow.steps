@@ -1,0 +1,30 @@
+# The CD block room's tubes' glow (level.c, level_cd_room_glows) looked at turned and looking up:
+# the user, 2026-11-26: "The rectangle glow on the light bulbs do not orient correctly when turned at
+# an angle looking up". "Jump to" CD room, the lights let come on, then looking up (Y) at a few turns
+wait_up
+wait 1
+press start
+wait 0.3
+press r 10
+wait 0.3
+press start
+wait 3.5
+keydown y
+wait 1.2
+shot glow_0_up
+hold left 0.25
+wait 0.3
+shot glow_1_up_left_a
+hold left 0.25
+wait 0.3
+shot glow_2_up_left_b
+hold left 0.25
+wait 0.3
+shot glow_3_up_left_c
+hold right 1.0
+wait 0.3
+shot glow_4_up_right_a
+hold right 0.25
+wait 0.3
+shot glow_5_up_right_b
+keyup y

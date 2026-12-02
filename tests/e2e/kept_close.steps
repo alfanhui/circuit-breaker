@@ -1,0 +1,50 @@
+# Backup RAM's kept state, close up: walked to the edge of his stage, to see his face, his
+# textures and his joints. A shot a second through the opening of his form
+record
+wait_boot
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press start
+wait 1.0
+hold up 1.3
+hold right 0.22
+wait 1.0
+shot kclose_0
+wait 1.0
+shot kclose_1
+wait 1.0
+shot kclose_2
+wait 1.0
+shot kclose_3
+wait 1.0
+shot kclose_4
+wait 1.0
+shot kclose_5
+wait 1.0
+shot kclose_6
+wait 1.0
+shot kclose_7

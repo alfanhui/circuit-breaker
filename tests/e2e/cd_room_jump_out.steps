@@ -1,0 +1,21 @@
+# Out of the CD block's room by the pause menu's "Jump to" (input.c: restart_on_foot, then
+# cd_room_leave): the city's memory must be loaded at once, no lift (level.h). Jump to CD room (the
+# menu's sixth line, the tenth place), then from up there R once more on the same line (the menu's
+# cursor stays where it was): twice, round past "stay" to the first place, in the city. Row
+# 11: c0 s0 up there, the city's blocks back after, and the city drawn
+wait_up
+wait 1
+press start
+wait 0.3
+press r 10
+wait 0.3
+press start
+wait 3
+shot jump_0_room
+press start
+wait 0.3
+press r 2
+wait 0.3
+press start
+wait 2
+shot jump_1_city

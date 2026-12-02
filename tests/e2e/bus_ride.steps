@@ -1,0 +1,42 @@
+# The data bus's ride (game/warp.h, warp_draw.c): "Jump to" "data bus", the last place, starts it.
+# From the opening: START pauses, R jumps to the corridor's start (booting on foot first), then R on
+# through the places to "data bus" (11th), START plays: a shot every quarter second through the
+# ride (spool ~1 s, cruise 2.5 s, arrival ~1 s), then back on Low's corner. Every frame's recorded
+# (tests/e2e/ride_gif.py makes the GIF from the film's end, and counts the frames shown twice: 60
+# fps on the ride, 30 back in the city)
+record
+wait_boot
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+shot bus_00_menu
+press start
+wait 1.5
+shot bus_01_spool
+wait 1.5
+shot bus_02_cruise
+wait 1.8
+shot bus_03_arrive
+wait 1.5
+shot bus_after

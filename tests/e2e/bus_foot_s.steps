@@ -1,0 +1,41 @@
+# The data bus's foot (level.c, data_bus_add; the user, 2026-11-29: "The Data Bus hubs aren't accessible
+# - There are city blocks in the way"). Booted on its corner tower, 0E00, turned all the way round
+boot_at 0E00
+wait_up
+wait 1.5
+shot bf_00
+hold left 0.27
+wait 0.25
+shot bf_01
+hold left 0.27
+wait 0.25
+shot bf_02
+hold left 0.27
+wait 0.25
+shot bf_03
+hold left 0.27
+wait 0.25
+shot bf_04
+hold left 0.27
+wait 0.25
+shot bf_05
+hold left 0.27
+wait 0.25
+shot bf_06
+hold left 0.27
+wait 0.25
+shot bf_07
+hold left 0.27
+wait 0.25
+shot bf_08
+hold left 0.27
+wait 0.25
+shot bf_09
+hold left 0.27
+wait 0.25
+shot bf_10
+hold left 0.27
+wait 0.25
+shot bf_11
+hold left 0.27
+wait 0.25

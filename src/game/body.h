@@ -135,9 +135,13 @@ enum
 	BODY_LIE,	 // lying where you stopped; after BODY_LIE_LOOK frames you lift a hand and look at it
 	BODY_RISE,	 // getting up: hands on the floor, pushing
 	BODY_VAULT,	 // over something low: the left hand on its top as you pass, the legs swung clear
-	BODY_CLIMB	 // up onto a ledge: both hands on its edge, hanging from it, then pushing up
+	BODY_CLIMB,	 // up onto a ledge: both hands on its edge, hanging from it, then pushing up
+	BODY_CONSOLE, // standing at the CD room's podium: the hands where body_state.hold says (game/podium.h)
+	BODY_PULLED,  // off the data bus, pulled back into yourself: arms flung back and out, a leg dragged
+	BODY_KNEEL	  // and down on one knee where you land: the right knee on the ground, a hand to the floor
 };
 #define BODY_LIE_LOOK 24
+#define BODY_KNEEL_HIP 19 // kneeling: the hips this high (a thigh's 18 up from the knee on the floor)
 
 typedef struct
 {
@@ -146,6 +150,7 @@ typedef struct
 	int stride; // the step's phase (ANGLE: the walker's)
 	int speed;	// forwards, x256 a frame (the walker's)
 	int side;	// to your right, x256 a frame (the walker's; negative: left): a side-step
+	body_point hold[2]; // BODY_CONSOLE: where the hands are (left, right), x16 (podium_hands)
 } body_state;
 
 typedef struct

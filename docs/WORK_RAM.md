@@ -24,12 +24,17 @@ It works like a Metroidvania, where you can see a place before you can reach it.
 - **Each area's way in is blocked** until you can reach it. The block is part of the city:
   - out of reach: across a gap too wide to vault, or up where no drop leads;
   - locked: a sealed door, a dark bus.
+  - not loaded (built 2026-11-29, for the two data buses to High Work RAM: docs/CD_BLOCK.md,
+    "Slice 6"): a row of grey sectors, or their outlines (the pause menu's "Not loaded"), till the
+    CD block's disc is read; then they go green from Low's end, as the CD block's window showed.
 - **What you bring back from one area opens the next.** These are proposals to choose between,
   each from what that place gives Shh (STORY.md's table):
   - **CD block** (knowing where it is): the addresses can be read, a map. A route hidden in the
     numbers opens.
   - **SCSP** (a voice): the hum can be answered. A sound that pulls the drone away from you.
-  - **Backup RAM** (people outside): **the ghost save** (chosen, below).
+  - **Backup RAM** (people outside): **the ghost save** (chosen, below). And, from the fight there
+    (STORY.md, 2026-11-30), the martial artist's memory: beaten, he goes with you, for use later
+    (what it does is open: his moves, or his recording as the ghost).
   - **VDP1** (being drawn): the trail comes back. A line that becomes a bridge.
   - **VDP2** (how big the world is): longer vaults and drops. The far side of the city.
 - **Seen first, reached later.** The way into a blocked area is in sight from a roof you can

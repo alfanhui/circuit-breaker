@@ -1,0 +1,59 @@
+# The CD room's podium (game/podium.h) seen as you walk up to it from the pad, then at it: your hands
+# on its top. "Jump to" CD room with the debug text off
+record_sound
+wait_up
+wait 1
+press start
+wait 0.3
+press l
+press r
+press l 8
+press r 10
+wait 0.3
+press start
+wait 2.6
+keydown up
+wait 0.6
+shot podium_0_walking
+wait 0.6
+shot podium_1_walking
+wait 0.6
+shot podium_2_near
+keyup up
+wait 1.0
+shot podium_3_at
+press right
+wait 0.1
+shot podium_4_nudge_a
+wait 0.1
+shot podium_5_nudge_b
+wait 0.1
+shot podium_6_nudge_c
+press a
+wait 0.1
+shot podium_7_press
+wait 0.4
+shot podium_8_settled
+press b
+wait 0.3
+hold down 0.4
+wait 0.2
+shot podium_9_back
+hold left 0.15
+wait 0.15
+shot podium_10_turn_a
+hold left 0.15
+wait 0.15
+shot podium_11_turn_b
+hold left 0.15
+wait 0.15
+shot podium_12_turn_c
+hold right 0.6
+wait 0.15
+shot podium_13_turn_d
+hold right 0.15
+wait 0.15
+shot podium_14_turn_e
+hold up 0.6
+wait 0.6
+shot podium_15_again

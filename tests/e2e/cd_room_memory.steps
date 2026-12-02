@@ -1,0 +1,45 @@
+# The city's memory while you're up the CD block's lift (level.h, input.c: the user, 2026-11-25).
+# The debug line's row 11: jo's heap in use, where the city's drawing memory is (c, s: its slave's
+# share), the room's (r), and their sizes. "Jump to" CD hub, onto the pad and up: at the top the
+# city's freed (c0 s0) and the room holds its block. Turned a little left
+# to the post's button (it works only faced: cd_room_facing_button), A: the city's loaded again, then the lift goes.
+# At the bottom, off the pad and back on (the menu's cursor stays where it was: a second Jump to
+# lands on another line), up and down again: the city's blocks must be back where
+# they were both times (the same addresses)
+wait_up
+wait 1
+press start
+wait 0.3
+press r 7
+wait 0.3
+press start
+wait 1
+shot mem_0_city
+keydown up
+wait 0.5
+keyup up
+wait 10.5
+shot mem_1_up
+hold left 0.3
+wait 0.3
+press a
+shot mem_2_loading
+wait 0.5
+shot mem_3_going_down
+wait 9.5
+shot mem_4_down
+keydown up
+wait 0.4
+keyup up
+wait 0.3
+keydown down
+wait 0.8
+keyup down
+shot mem_4b_back_on_pad
+wait 10.5
+shot mem_5_up_again
+hold left 0.3
+wait 0.3
+press a
+wait 10
+shot mem_6_down_again

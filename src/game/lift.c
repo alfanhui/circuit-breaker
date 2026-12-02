@@ -36,8 +36,9 @@ void lift_update(lift *l, bool on_pad)
 			enter(l, LIFT_HELD);
 		break;
 	case LIFT_HELD:
-		if (++l->frames >= LIFT_HOLD_FRAMES)
-			enter(l, LIFT_DOWN);
+		break; // until it's sent down (lift_send_down)
+	case LIFT_CALLED:
+		l->frames++; // until what's below is loaded (lift_loaded): however long that takes
 		break;
 	case LIFT_DOWN:
 		if (++l->frames >= LIFT_RIDE_FRAMES)
@@ -75,6 +76,7 @@ int lift_height(const lift *l)
 		// rise is under 2^13 and the ease 2^15: inside 32 bits
 		return l->low + ((rise * eased(l->frames)) >> LIFT_EASE_SHIFT);
 	case LIFT_HELD:
+	case LIFT_CALLED:
 		return l->high;
 	case LIFT_DOWN:
 		return l->high - ((rise * eased(l->frames)) >> LIFT_EASE_SHIFT);
@@ -83,7 +85,19 @@ int lift_height(const lift *l)
 	}
 }
 
+void lift_send_down(lift *l)
+{
+	if (l->state == LIFT_HELD)
+		enter(l, LIFT_CALLED);
+}
+
+void lift_loaded(lift *l)
+{
+	if (l->state == LIFT_CALLED)
+		enter(l, LIFT_DOWN);
+}
+
 bool lift_carries(const lift *l)
 {
-	return l->state == LIFT_UP || l->state == LIFT_HELD || l->state == LIFT_DOWN;
+	return l->state == LIFT_UP || l->state == LIFT_CALLED || l->state == LIFT_DOWN;
 }

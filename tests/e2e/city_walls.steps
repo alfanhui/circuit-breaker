@@ -2,7 +2,7 @@
 # piers with an orange strip along each roof's edge (the default), then grey, from the same spot in
 # the bank's middle, the camera not moved between them (a turn held for a time doesn't come back to
 # the same heading), so the readouts compare like for like: each shot 3 s after the switch, for the
-# second's fps and cpu. The menu's last line: START, L nine times to "City walls", R the other one
+# second's fps and cpu. START, L six times to "City walls", R the other one
 # (the cursor stays there after). Then piers again, walked a little way ahead: close up, and looking
 # down beside a tall side (the screen's left and right edges lean then)
 boot_at 0880
@@ -11,7 +11,7 @@ wait 3
 shot cw_piers
 press start
 wait 0.3
-press l 9
+press l 6
 press r
 wait 0.3
 shot cw_menu_grey

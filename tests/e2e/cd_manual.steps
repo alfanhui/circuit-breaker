@@ -1,0 +1,53 @@
+# (2026-11-28: walked a little further, 0.22 + 0.08 s to 0.32 + 0.12: the A presses came while still
+# on the lift's pad, and the lift went down)
+# The CD block room's manual (game/cd_manual.h) and its sign (level.c, cd_room_sign). The user,
+# 2026-11-26: "Provide a manual clipboard on the floor, and allow use player to pick it up to learn
+# about how CD ROM lasers work", and "write CD on the left side of the wall in big letters and ROM
+# on the other side" (now on the side walls: cd_sign.steps). "Jump to" CD room: as you arrive (the clipboard on
+# the floor ahead), walked up to it (its clip pulsing), picked up (A) and each page turned (A), the
+# last A putting it down; then up to the panel
+wait_up
+wait 1
+press start
+wait 0.3
+press r 10
+wait 0.3
+press start
+wait 3.5
+shot manual_0_arrived
+hold right 0.12
+wait 0.3
+shot manual_1_toward
+hold up 0.32
+wait 0.1
+shot manual_2_reach_a
+wait 0.15
+shot manual_2_reach_b
+hold up 0.12
+wait 0.2
+shot manual_2_pulse_a
+wait 0.12
+shot manual_2_pulse_b
+wait 0.12
+shot manual_2_pulse_c
+press a
+wait 0.4
+shot manual_3_page1
+press a
+wait 0.4
+shot manual_4_page2
+press a
+wait 0.4
+shot manual_5_page3
+press a
+wait 0.4
+shot manual_6_page4
+press a
+wait 0.4
+shot manual_6b_page5
+press a
+wait 0.4
+shot manual_7_put_down
+hold up 2.4
+wait 1.0
+shot manual_8_panel

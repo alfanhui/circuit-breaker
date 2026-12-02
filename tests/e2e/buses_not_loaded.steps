@@ -1,0 +1,35 @@
+# The two data buses to High Work RAM before the CD block's puzzle is solved (level.c,
+# data_bus_add; the user, 2026-11-29: "Before the CD ROM level, we need to indicate that that part
+# of the city level 'has not loaded'"). The debug text off, "Jump to" CD hub, onto the lift's pad, and a shot every
+# eighth of a turn as it rises: grey sectors, one dimming now and then (bus_N). The wireframe look:
+# buses_wireframe.steps
+wait_up
+wait 1
+press start
+wait 0.3
+press l
+press r
+press l 8
+press r 7
+wait 0.3
+press start
+wait 1.0
+keydown up
+wait 0.5
+keyup up
+wait 3
+shot bus_0
+hold left 0.33
+shot bus_1
+hold left 0.33
+shot bus_2
+hold left 0.33
+shot bus_3
+hold left 0.33
+shot bus_4
+hold left 0.33
+shot bus_5
+hold left 0.33
+shot bus_6
+hold left 0.33
+shot bus_7

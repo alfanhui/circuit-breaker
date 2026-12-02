@@ -1,0 +1,40 @@
+# Off the data bus (game/landing.h): the ride as bus_ride.steps, then the arrival. The camera behind
+# you, your body appearing ahead of it, pulled into the back of its head, down on a knee, and up.
+# Every frame's recorded: tests/e2e/ride_gif.py cuts the arrival's frames from the film's end
+record
+wait_boot
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press start
+wait 4.6
+shot land_00_appear
+wait 0.6
+shot land_01_pull
+wait 0.5
+shot land_02_kneel
+wait 0.8
+shot land_03_up
+wait 1.0
+shot land_04_after

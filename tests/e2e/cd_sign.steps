@@ -1,0 +1,39 @@
+# The CD block room's sign (level.c, cd_room_sign): "CD" big on the left wall, "ROM" on the right,
+# in the panel's bay. The user, 2026-11-26: "on the left wall and the right wall of the room split,
+# not on the front wall". "Jump to" CD room: as you arrive (both ahead, either side), turned to the
+# left wall, then round to the right one, then walked halfway and looked at each square on
+wait_up
+wait 1
+press start
+wait 0.3
+press r 10
+wait 0.3
+press start
+wait 3.5
+shot sign_0_arrived
+hold left 0.25
+wait 0.2
+shot sign_1_left_a
+hold left 0.25
+wait 0.2
+shot sign_1_left_b
+hold right 0.5
+wait 0.2
+shot sign_2_ahead
+hold right 0.25
+wait 0.2
+shot sign_3_right_a
+hold right 0.25
+wait 0.2
+shot sign_3_right_b
+hold left 0.5
+wait 0.2
+hold up 0.6
+wait 0.3
+shot sign_4_halfway
+hold left 0.5
+wait 0.2
+shot sign_5_cd_square
+hold right 1.0
+wait 0.2
+shot sign_6_rom_square

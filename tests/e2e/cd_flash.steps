@@ -1,0 +1,31 @@
+# The capacitors' displays flashing red till the laser's on, and the files' three red lamps from the
+# start (cd_window.h, CD_WINDOW_FLASH; the user, 2026-11-28). "Jump to" CD room with the debug text
+# off, walk to the panel, then a shot every quarter second: the displays red in some, plain in others
+record_sound
+wait_up
+wait 1
+press start
+wait 0.3
+press l
+press r
+press l 8
+press r 10
+wait 0.3
+press start
+wait 2.6
+keydown up
+wait 2.4
+keyup up
+wait 0.8
+shot flash_0
+wait 0.25
+shot flash_1
+wait 0.25
+shot flash_2
+wait 0.25
+shot flash_3
+wait 0.25
+shot flash_4
+wait 0.25
+shot flash_5
+wait 0.25

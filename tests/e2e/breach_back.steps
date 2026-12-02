@@ -1,0 +1,61 @@
+# (temporary: jumps.c "stairs" moved past the ledge, out 2760 across 10, facing back)
+wait_up
+wait 1
+press start
+press r 3
+wait 0.5
+press start
+wait 2
+shot bk_00
+keydown up
+press a
+wait 0.25
+press a
+wait 0.25
+keyup up
+wait 0.3
+shot bk_01
+hold down 0.15
+wait 0.3
+shot bk_02
+hold left 0.12
+wait 0.3
+shot bk_03
+hold left 0.12
+wait 0.3
+shot bk_04
+hold left 0.12
+wait 0.3
+shot bk_05
+hold left 0.12
+wait 0.3
+shot bk_06
+hold left 0.12
+wait 0.3
+shot bk_07
+hold right 0.6
+wait 0.3
+hold right 0.12
+wait 0.3
+shot bk_08
+hold right 0.12
+wait 0.3
+shot bk_09
+hold right 0.12
+wait 0.3
+shot bk_10
+hold right 0.12
+wait 0.3
+shot bk_11
+hold left 0.48
+press start
+wait 0.5
+shot bk_paused
+hold b 0.01
+keydown b
+keydown up
+wait 0.6
+keyup up
+keyup b
+wait 0.3
+shot bk_paused_up

@@ -1,0 +1,25 @@
+# Up the CD block's lift into its room (game/cd_room.h): "Jump to" CD hub (150 short of the pad),
+# onto the pad, and up: the last of the ride, through the hatch, and the room at the top
+wait_up
+wait 1
+press start
+wait 0.3
+press r 7
+wait 0.3
+press start
+wait 1.0
+keydown up
+wait 0.5
+keyup up
+wait 8.0
+shot lr_0
+wait 0.3
+shot lr_1
+wait 0.3
+shot lr_2
+wait 0.3
+shot lr_3
+wait 0.5
+shot lr_4
+wait 1.0
+shot lr_5

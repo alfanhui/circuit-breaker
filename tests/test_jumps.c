@@ -78,6 +78,10 @@ static void the_places_are_where_they_say(void)
 	CHECK(city_on_hub(&c, at, height));
 	jump_where(&c, JUMP_SCSP, &at, &height, &yaw);
 	CHECK(city_on_hub(&c, at, height));
+	// The CD room's: the lift's pad, the hub's middle (input.c takes you up it, into the room)
+	jump_where(&c, JUMP_CD_ROOM, &at, &height, &yaw);
+	CHECK_EQ(city_hub_middle(c.side, c.wall, (c.across_min + c.across_max) >> 1).x, at.x);
+	CHECK_EQ(city_hub_middle(c.side, c.wall, (c.across_min + c.across_max) >> 1).y, at.y);
 	// Facing out along the corridor: its side's heading (round 5's: west, +x)
 	jump_where(&c, JUMP_START, &at, &height, &yaw);
 	CHECK_EQ(c.side * 0x4000, yaw);

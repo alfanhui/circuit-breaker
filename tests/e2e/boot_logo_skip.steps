@@ -1,0 +1,11 @@
+# The start-up logo skipped (main.c, logo_draw: START or A): START a second into it (boot_logo.steps
+# has it at ~12 s from the BIOS on), then the opening as soon as the game's loaded
+wait 13
+shot skip_0_logo
+press start
+wait 0.5
+shot skip_1_after
+wait_boot
+shot skip_2_up
+wait 2
+shot skip_3_opening

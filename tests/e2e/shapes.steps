@@ -1,5 +1,5 @@
-# The three cycle shapes (main.c, CYCLE_SHAPE): in iso, riding each way, and a turn caught just
-# after the press
+# The cycle's shape (main.c, draw_cycle: the token and its ribbon, the one kept of four on trial,
+# 2026-11-29): in iso, riding each way, and a turn caught just after the press
 wait_boot
 skip_prologue
 wait 1.0

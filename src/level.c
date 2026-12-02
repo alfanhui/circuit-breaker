@@ -20,6 +20,10 @@
 #include "view.h"
 #include "utils/perf.h"
 #include "slave_draw.h"
+#include "tube_glow.h"
+#include "game/podium.h" // the CD room's podium (cd_podium_add)
+#include "game/cd_panel_labels.h" // the panel's labels: written by tools/make_labels.py
+#include <string.h>               // strchr, memcmp: the readout's characters, and whether they changed
 
 // The wall textures (tools/make_wall.py) carry the floor's 125-unit grid up the wall with a
 // glowing line where it meets the floor, so the wall reads as standing on the grid.
@@ -128,6 +132,7 @@ static int piers_upright_texture_id = 0;
 static int piers_lying_texture_id = 0;
 
 static void skyline_load(void); // the city all round (below)
+static void cd_panel_labels_load(void); // the CD block panel's labels (below)
 
 void load_arena_textures(void)
 {
@@ -151,6 +156,9 @@ void load_arena_textures(void)
 	piers_lying_texture_id = jo_sprite_add_tga(JO_ROOT_DIR, "PIERS_L.TGA", JO_COLOR_Transparent);
 	jo_3d_set_texture_subdivision_near_only(piers_upright_texture_id);
 	jo_3d_set_texture_subdivision_near_only(piers_lying_texture_id);
+	// The CD block panel's labels: 6 KB. Here at start-up, before the fog's tables are placed after
+	// the textures (main.c: object_fog_init checks they leave it room)
+	cd_panel_labels_load();
 }
 
 static void init_attribute(jo_3d_polygon_attribute *attribute, int texture_id)
@@ -1151,6 +1159,11 @@ static int grey_boxes_for = -1; // the corridor they're for: its wall and side (
 // Up the lift every far tower's top is a quad of its own (grey_block_lid): ~250, 1000 points, and
 // the near towers' sides with them (2026-11-18: was 1000 and 448, and the furthest went)
 #define GREY_QUADS_MAX 640
+// The pyramid's (arena_pyramid_add): its 12 faces cut (up to FRUSTUM_POLY_MAX corners, half as many
+// quads each), and its white lines (PYRAMID_LINES_MAX, 2 points each)
+#define PYRAMID_LINES_MAX 80
+#define PYRAMID_POINTS (12 * 8 + PYRAMID_LINES_MAX * 2)
+#define PYRAMID_QUADS (12 * 4 + PYRAMID_LINES_MAX)
 typedef struct
 {
 	jo_pos3D_fixed points[CORRIDOR_POINTS_MAX]; // the glass floor's
@@ -1165,6 +1178,10 @@ typedef struct
 	frustum_point stairs_ramp[4], stairs_side[4]; // the stairs far off: grey_stairs_ramp
 	short stairs_open_line, stairs_open_out; // their open side: its line (x or y), and outside it, +1 or -1
 	bool stairs_open_along_x;				 // the open side runs along x (it's at y = line)
+	// The arena's pyramid on foot (arena_pyramid_add): its faces cut to the view, and its lines
+	jo_pos3D_fixed pyramid_points[PYRAMID_POINTS];
+	jo_3d_polygon pyramid_polygons[PYRAMID_QUADS];
+	jo_3d_polygon_attribute pyramid_attributes[PYRAMID_QUADS];
 } corridor_memory;
 static corridor_memory *corridor_meshes = JO_NULL;
 // The arrays by their names, as when they were static
@@ -1204,14 +1221,22 @@ void corridor_meshes_take(void)
 {
 	if (corridor_meshes != JO_NULL)
 		return;
-	corridor_meshes = (corridor_memory *)jo_malloc(sizeof(corridor_memory));
+	/*
+	 * First fit (jo's JO_MALLOC_TRY_REUSE_BLOCK), not jo_malloc's default: that one always takes new
+	 * memory at the heap's end and reuses a freed hole only once the heap's full. Taken again after
+	 * the CD block room (level_city_load_step) the city went past the room's block, 0x06088780 to
+	 * 0x060AC650, leaving a 112 KB hole (cd_room_memory.steps, 2026-11-25). First fit puts it back
+	 * in the hole it left
+	 */
+	corridor_meshes = (corridor_memory *)jo_malloc_with_behaviour(sizeof(corridor_memory), JO_MALLOC_TRY_REUSE_BLOCK);
 	if (corridor_meshes == JO_NULL)
 	{
 		jo_core_error("No memory for the corridor");
 		return;
 	}
 	jo_memset(corridor_meshes, 0, sizeof(corridor_memory));
-	grey_slave_meshes = (grey_slave_memory *)jo_malloc(sizeof(grey_slave_memory)); // (after: see its type)
+	grey_slave_meshes = (grey_slave_memory *)jo_malloc_with_behaviour(sizeof(grey_slave_memory), // (after: see its type)
+																	   JO_MALLOC_TRY_REUSE_BLOCK);
 	grey_boxes_for = -1; // worked out again, into the new memory
 	// The corridor's floor, as the surround's (init_arena_walls)
 	for (int q = 0; q < CORRIDOR_QUADS_MAX; ++q)
@@ -1225,6 +1250,7 @@ void corridor_meshes_take(void)
 	corridor_mesh.data.attributes = corridor_attributes;
 	corridor_mesh.data.point_count = 0;
 	corridor_mesh.data.polygon_count = 0;
+	level_cd_room_glows_prepare(); // (the city's loading: the glows' first start costs a frame)
 }
 
 void corridor_meshes_release(void)
@@ -1557,7 +1583,7 @@ static void grey_portal_set(const corridor *passage)
  *     far to near, so the reflection lands behind what's this side of it, with no depth buffer
  *   - It's tinted darker and cooler (mirror_colour: no cost to VDP1), so it reads as glass
  * Only from inside the corridor, with the glass in view: from the city it's far and small, and
- * the dark glass (add_corridor_glass) stands in for it. The arena's inside is already hidden below
+ * the dark pane (add_breach_pane) stands in for it. The arena's inside is already hidden below
  * the glass's top (arena_culling_begin), so nothing of it is drawn where the reflection goes
  */
 #define MIRROR_SHADE 3 // 3 of a channel's 31 steps darker (blue: none): the corridor's already dark,
@@ -1582,8 +1608,8 @@ static bool mirror_on = false; // this frame: the glass is in view from the corr
 /*
  * Once you've slid under the duct (corridor.c: the first thing you go under, out 2050 to 2110),
  * the mirror's gone for good: it's a second pass over the corridor, up to 41% of a frame, and from
- * there on it's behind the duct and the rail, a few pixels of it left. The dark glass
- * (add_corridor_glass) stands in for it, as from the city. Till you're next on the cycle
+ * there on it's behind the duct and the rail, a few pixels of it left. The dark pane
+ * (add_breach_pane) stands in for it, as from the city. Till you're next on the cycle
  */
 #define MIRROR_GONE_OUT 2110
 static bool mirror_gone = false;
@@ -1685,6 +1711,11 @@ static bool mirror_in_the_glass(world_point a, world_point b)
  */
 static frustum frozen_view;
 static bool frozen_view_kept = false;
+
+const frustum *level_camera(void)
+{
+	return &level_view;
+}
 
 void level_view_begin(const corridor *passage, bool free_camera)
 {
@@ -1888,65 +1919,43 @@ void level_mirror_matrix(void)
 
 
 /*
- * The broken glass over the hole you came through (tools/make_glass.py): looking back from the
- * corridor, the breach is a pane of dark glass, shattered from where you hit it. A mirror would be
- * better, but the Saturn has no reflections: it would be the corridor drawn twice. Four textures
- * side by side, one a 250 piece, so the cracks run on across the joins; a narrower hole (3
- * pieces) uses the middle ones. Drawn as a wall: the same cuts near you
+ * The breach behind you, closed (the user, 2026-11-29: the old cracked glass "needs removing from the
+ * game"; and from the corridor's ledge, looking back, "the pink sky comes in ... It would be best to
+ * make this black fog from this distance"). Once you're up on foot, the hole you broke through is a
+ * near-black pane across the corridor, floor to the corridor walls' top, where the tunnel's back wall
+ * (arena_pyramid_add) takes over up to the pyramid's top: dark from the floor to the tunnel's
+ * ceiling, as if the fog had closed it. Near the glass the mirror's drawn instead (level_mirror_begin).
+ * Until 2026-11-29 this was four textures of shattered glass (64 KB of VDP1 RAM, loaded at the breach)
  */
-#define GLASS_PIECES 4
-static jo_3d_polygon_attribute glass_attributes[GLASS_PIECES];
-static bool glass_loaded = false;
+#define BREACH_PANE JO_COLOR_RGB(8, 8, 18) // as PYRAMID_INSIDE: the pane and the wall over it are one dark
+static bool breach_closed = false;
 
-void load_corridor_glass(void)
+void level_breach_close(void)
 {
-	static const char *const names[GLASS_PIECES] = {"GLASS0.TGA", "GLASS1.TGA", "GLASS2.TGA", "GLASS3.TGA"};
-	jo_3d_mesh setter; // jo's texture setter works on a mesh: pointed at one attribute at a time
-
-	if (glass_loaded)
-		return;
-	setter.data.polygon_count = 1;
-	for (int k = 0; k < GLASS_PIECES; ++k)
-	{
-		const int id = jo_sprite_add_tga(JO_ROOT_DIR, names[k], JO_COLOR_Transparent);
-
-		setter.data.attributes = &glass_attributes[k];
-		// As init_attributes: jo_3d_create_plane's defaults, so jo's setter behaves the same
-		JO_ZERO(glass_attributes[k].sort);
-		JO_ZERO(glass_attributes[k].draw_mode);
-		JO_ZERO(glass_attributes[k].gouraud_table);
-		glass_attributes[k].plane = JO_3D_DUAL_PLANE;
-		jo_3d_set_mesh_polygon_texture(&setter, id, 0);
-	}
-	glass_loaded = true;
+	breach_closed = true;
 }
 
 // The pane: across the hole, just inside the corridor (out 1), floor to the walls' top
-static void add_corridor_glass(const corridor *passage, const world_point *eye, const wall_clip_camera *camera,
-							   int top)
+static void add_breach_pane(const corridor *passage, const world_point *eye, const wall_clip_camera *camera, int top)
 {
-	const int width = passage->across_max - passage->across_min;
-	// Whole pieces (corridor.h: the hole's whole 250 pieces); a shift and compare, no division
-	const int pieces = width >= 4 * 250 ? 4 : width >= 3 * 250 ? 3 : width >= 2 * 250 ? 2 : 1;
-	const int first_texture = (GLASS_PIECES - pieces) >> 1;
-	world_point columns[GLASS_PIECES + 1];
+	world_point columns[2];
 
-	if (!glass_loaded || corridor_out(passage, *eye) <= 0 || mirror_on)
-		return; // not loaded yet, or you're not in the corridor: nothing to look back at. Or the
+	if (!breach_closed || corridor_out(passage, *eye) <= 0 || mirror_on)
+		return; // not closed yet, or you're not in the corridor: nothing to look back at. Or the
 				// mirror's drawn there instead (level_mirror_begin)
 	// Nor from deep in the city: it's at the corridor's other end, behind its far wall and under
 	// its floor from down there. It's drawn with the walls' bands, not cut to the doorway, so it
 	// showed in the sky from below the yard (seen in play, 2026-11-13)
 	if (city_deep())
 		return;
-	for (int k = 0; k <= pieces; ++k)
-		columns[k] = corridor_point(passage, 1, passage->across_min + 250 * k);
-	for (int k = 0; k < pieces; ++k)
+	columns[0] = corridor_point(passage, 1, passage->across_min);
+	columns[1] = corridor_point(passage, 1, passage->across_max);
 	{
 		const int first = block_high.mesh.data.point_count;
+		jo_3d_polygon_attribute pane;
 
-		block_band_add(&block_high, &glass_attributes[first_texture + k], &columns[k], 1, WALL_BOTTOM_Z, top, camera,
-					   CORRIDOR_MIN_FORWARD);
+		set_corridor_wall_attribute(&pane, BREACH_PANE);
+		block_band_add(&block_high, &pane, columns, 1, WALL_BOTTOM_Z, top, camera, CORRIDOR_MIN_FORWARD);
 		if (camera != JO_NULL)
 			cap_band_tops(&block_high, first, camera);
 	}
@@ -1966,18 +1975,18 @@ static void draw_corridor_walls(const corridor *passage, const world_rect *view,
 
 	if (level_view_on && view_is_on_foot())
 	{
-		// On foot, the walls are cut to the view in 3D with the boxes (corridor_walls_add). The glass
-		// behind you is textured: a cut would squash its texture, so it keeps the floor-plan cuts
+		// On foot, the walls are cut to the view in 3D with the boxes (corridor_walls_add). The pane
+		// over the breach behind you keeps the floor-plan cuts (it was textured glass till 2026-11-29)
 		if (!cutaway)
 		{
 			corridor_cone = true;
-			add_corridor_glass(passage, eye, camera, top);
+			add_breach_pane(passage, eye, camera, top);
 			corridor_cone = false;
 		}
 		perf_part_add(PERF_CORRIDOR, corridor_frc);
 		return;
 	}
-	set_corridor_wall_attribute(&base, corridor_pulse(frame++));
+	set_corridor_wall_attribute(&base, corridor_pulse(frame += (unsigned)jo_core_get_framerate())); // (fields: input.c, framerate_follow)
 	set_corridor_wall_attribute(&body, CORRIDOR_BODY);
 	// Sorted by their furthest corner, not their middle: the corridor's walls bound it, so from
 	// inside they're behind everything in it. By the middle, a wall piece (250 long) beside the
@@ -2056,11 +2065,11 @@ static void draw_corridor_walls(const corridor *passage, const world_rect *view,
 		corridor_cone = false;
 		upright_lines = false;
 	}
-	// The glass behind you: textured, so its corners go top first (no upright lines)
+	// The pane over the breach behind you (no upright lines: its corners go top first, as the walls')
 	if (!cutaway)
 	{
 		corridor_cone = true;
-		add_corridor_glass(passage, eye, camera, top);
+		add_breach_pane(passage, eye, camera, top);
 		corridor_cone = false;
 	}
 	perf_part_add(PERF_CORRIDOR, corridor_frc);
@@ -2102,14 +2111,14 @@ static void arena_culling_begin(const corridor *passage, const wall_flicker *fli
 	{
 		const wall_side *side = &sides[flicker->side];
 
-		// The glass over the hole (add_corridor_glass) is as wide as it (the corridor is the hole's
+		// The pane over the hole (add_breach_pane) is as wide as it (the corridor is the hole's
 		// width, whole pieces) and as tall as the corridor's walls: the inside's seen only above it.
 		// From the city, the far side's top is below the glass's (it's 16000 further): hidden
 		const int glass_top = (WALL_TOP_Z * ((rise * CORRIDOR_WALL_RISE) >> 8)) >> 8;
 
 		// The whole section, even if only some of its pieces are out: a little more than the hole
 		occluder_set(&arena_hole, e, side->along_x, side->fixed * half, flicker->along_min,
-					 wall_flicker_along_max(flicker), glass_loaded ? glass_top : WALL_BOTTOM_Z, top);
+					 wall_flicker_along_max(flicker), breach_closed ? glass_top : WALL_BOTTOM_Z, top);
 		arena_hole_open = true;
 	}
 	if (passage != JO_NULL && passage->open)
@@ -2169,14 +2178,23 @@ void draw_arena_walls(const world_rect *view, const world_point *eye, const wall
 	block_band_begin(&block_low);
 	block_band_begin(&block_high);
 	arena_culling_begin(passage, flicker, rise);
-	if (level_view_on && view_is_on_foot() && passage != JO_NULL && passage->open)
+	if (view_is_on_foot() && passage != JO_NULL && passage->open)
 	{
-		// On foot: the pyramid's faces, not the arena's walls piece by piece (arena_pyramid_add)
+		/*
+		 * On foot: the pyramid's faces, not the arena's walls piece by piece (arena_pyramid_add).
+		 * Paused too (the debug camera): till 2026-11-29 this went by level_view_on, off while
+		 * paused, and the arena's walls stood up round the corridor again, the user: "the sides of the
+		 * arena are showing". You've left the arena: they're not drawn again till you're riding
+		 */
 		arena_pyramid_add(passage);
 		strip_seen = STRIP_SEEN_ALL;
 		perf_part_add(PERF_ARENA, frc);
-		if (passage != JO_NULL && passage->open)
-			draw_corridor_walls(passage, view, eye, camera, cutaway, rise);
+		draw_corridor_walls(passage, view, eye, camera, cutaway, rise);
+		// The pane over the breach (add_breach_pane) is in the bands: drawn here too. Till 2026-11-29
+		// this returned without drawing them, so on foot the breach was open, VDP2's sky through it
+		frc = jo_time_get_frc();
+		block_band_draw(&block_high);
+		perf_part_add(PERF_BANDS, frc);
 		return;
 	}
 	for (int s = 0; s < 4; ++s)
@@ -2472,6 +2490,8 @@ static bool level_face_textured(level_mesh *m, const frustum_point *corners, int
 	}
 	if (planes == FRUSTUM_OUTSIDE)
 		return false;
+	const bool asked_four = n == 4; // (frustum_quad_turn matches a quad to a quad)
+
 	if (planes != 0)
 	{
 		const int asked = n;
@@ -2501,20 +2521,10 @@ static bool level_face_textured(level_mesh *m, const frustum_point *corners, int
 		return false; // gone, or no room left: a face far off missing for a frame, not a crash
 	if (texture != JO_NULL && p == cut && n == 4)
 	{
-		// Start at the corner nearest the first asked for (each of a cut quad's 4 is on or near
-		// one of the original's: the distance along the axes is enough to tell which)
-		int best = 0, nearest = 0x7fffffff;
+		// Started where the quad asked for starts (game/frustum.h, frustum_quad_turn: all four corners
+		// matched, not only the first, which turned a near side's piers over)
+		const int best = n == 4 && asked_four ? frustum_quad_turn(corners, cut) : 0;
 
-		for (int k = 0; k < 4; ++k)
-		{
-			const int d = JO_ABS(cut[k].x - corners[0].x) + JO_ABS(cut[k].y - corners[0].y) + JO_ABS(cut[k].z - corners[0].z);
-
-			if (d < nearest)
-			{
-				nearest = d;
-				best = k;
-			}
-		}
 		for (int k = 0; k < 4; ++k)
 			turned[k] = cut[(k + best) & 3];
 		p = turned; // (corners may point at turned too, but it's done with: only p is read below)
@@ -3140,31 +3150,97 @@ static void grey_stairs_ramp(level_mesh *m, unsigned crossed)
 #define PYRAMID_SIDE JO_COLOR_RGB(10, 10, 24)					 // the others: darker, so its edges read
 #define PYRAMID_TOP JO_COLOR_RGB(24, 24, 48)
 #define PYRAMID_INSIDE JO_COLOR_RGB(8, 8, 18)					 // the tunnel's cheeks and back
-#define PYRAMID_BELOW_EYE 200 // from deep in the city, drawn down to this far under the eye
 #define PYRAMID_FACES 12
-static jo_pos3D_fixed pyramid_points[PYRAMID_FACES * FRUSTUM_POLY_MAX];
-static jo_3d_polygon pyramid_polygons[PYRAMID_FACES * (FRUSTUM_POLY_MAX / 2)];
-static jo_3d_polygon_attribute pyramid_attributes[PYRAMID_FACES * (FRUSTUM_POLY_MAX / 2)];
+// Its arrays are in the corridor's memory (corridor_memory: on foot only, and 0 bytes of program)
+#define pyramid_points (corridor_meshes->pyramid_points)
+#define pyramid_polygons (corridor_meshes->pyramid_polygons)
+#define pyramid_attributes (corridor_meshes->pyramid_attributes)
 static jo_3d_mesh pyramid_mesh;
+/*
+ * Its white lines (the user, 2026-11-29: "This pyramid should have a dark but white line texture to
+ * help emphasise this structure"). Lines, not a texture: these faces are cut to the view every frame,
+ * and VDP1 stretches a texture over whatever's left of a cut quad (the piers' trouble, level_face_
+ * textured). Each face's edges in white, and PYRAMID_CONTOURS - 1 lines across it in a dimmer white,
+ * level, evenly down its slope (a contour every 4500 / 8, ~560 down): terraces, as the city's tiers.
+ * Each is chained after its face (JO_3D_SORT_PREVIOUS): drawn with it, before anything nearer, so a
+ * tower in front covers it as it covers the face. Cut to the view (scan_line_add): a line crossing a
+ * plane costs a division there, ~40 lines a frame at most, a few crossing (measured: bench.steps)
+ */
+#define PYRAMID_CONTOURS 8 // the face cut in 8 down its slope: a shift (>> 3), no division
+#define PYRAMID_CONTOUR_SHIFT 3
+#define PYRAMID_EDGE JO_COLOR_RGB(220, 226, 255)
+#define PYRAMID_CONTOUR JO_COLOR_RGB(96, 100, 136)
 
 // One of its faces: corners as (out, across, z) in the corridor's measures, n of them in order
 // round it. Cut to the view; not at all if it's out of it
-static void pyramid_face(level_mesh *m, const corridor *passage, const int (*corners)[3], int n, jo_color colour, int sort)
+static bool pyramid_face(level_mesh *m, const corridor *passage, const int (*corners)[3], int n, jo_color colour, int sort)
 {
 	frustum_point c[4];
 	unsigned crossed;
 
 	for (int k = 0; k < n; ++k)
 		c[k] = grey_point(corridor_point(passage, corners[k][0], corners[k][1]), corners[k][2]);
-	crossed = frustum_classify(&level_view, c, n, FRUSTUM_SCREEN);
-	if (crossed != FRUSTUM_OUTSIDE)
-		level_face_add(m, c, n, crossed, colour, LEVEL_FOG_NONE, sort, false);
+	// Paused, the debug camera's view isn't cut (level_view_on off): drawn whole, as everything is then
+	crossed = level_view_on ? frustum_classify(&level_view, c, n, FRUSTUM_SCREEN) : 0;
+	return crossed != FRUSTUM_OUTSIDE && level_face_add(m, c, n, crossed, colour, LEVEL_FOG_NONE, sort, false);
+}
+
+static void scan_line_add(level_mesh *m, frustum_point a, frustum_point b, unsigned planes, jo_color colour); // below
+
+// One line on the pyramid, (out, across, z) to (out, across, z), chained after what was added last
+static void pyramid_line(level_mesh *m, const corridor *passage, const int *a, const int *b, jo_color colour)
+{
+	const frustum_point p[2] = {grey_point(corridor_point(passage, a[0], a[1]), a[2]),
+								grey_point(corridor_point(passage, b[0], b[1]), b[2])};
+	const int before = m->quad_count;
+	unsigned crossed = 0;
+
+	if (m->quad_count >= m->quads_max)
+		return;
+	if (level_view_on)
+	{
+		crossed = frustum_classify(&level_view, p, 2, FRUSTUM_SCREEN);
+		if (crossed == FRUSTUM_OUTSIDE)
+			return;
+	}
+	scan_line_add(m, p[0], p[1], crossed, colour);
+	if (m->quad_count > before)
+		m->attributes[before].sort = (unsigned char)((m->attributes[before].sort & ~3) | JO_3D_SORT_PREVIOUS);
+}
+
+/*
+ * A slope face's lines, straight after it (if it was added): corners 0 and 1 its top edge, 3 and 2
+ * its foot, the same way round. Its edges, then the contours across it: the k-th of PYRAMID_CONTOURS
+ * down each side edge, joined. skip: a side edge not drawn (1: 1 to 2, 3: 3 to 0; 0: none), where a
+ * front face meets the corridor's wall: not one of the pyramid's ridges, and running away from you
+ * along the corridor it drew as a dotted line
+ */
+static void pyramid_face_lines(level_mesh *m, const corridor *passage, const int (*c)[3], int skip)
+{
+	pyramid_line(m, passage, c[0], c[1], PYRAMID_EDGE);
+	if (skip != 1)
+		pyramid_line(m, passage, c[1], c[2], PYRAMID_EDGE);
+	pyramid_line(m, passage, c[2], c[3], PYRAMID_EDGE);
+	if (skip != 3)
+		pyramid_line(m, passage, c[3], c[0], PYRAMID_EDGE);
+	for (int k = 1; k < PYRAMID_CONTOURS; ++k)
+	{
+		int a[3], b[3];
+
+		for (int i = 0; i < 3; ++i)
+		{
+			// (ASR: a signed shift by 3 is a library call on the SH-2)
+			a[i] = c[0][i] + ASR((c[3][i] - c[0][i]) * k, PYRAMID_CONTOUR_SHIFT);
+			b[i] = c[1][i] + ASR((c[2][i] - c[1][i]) * k, PYRAMID_CONTOUR_SHIFT);
+		}
+		pyramid_line(m, passage, a, b, PYRAMID_CONTOUR);
+	}
 }
 
 static void arena_pyramid_add(const corridor *passage)
 {
 	/*
-	 * How far down it's drawn: to the board. But from deep in the city (city_deep: among the
+	 * How far down it's drawn: to the board. (Before 2026-11-28, from deep in the city (city_deep: among the
 	 * towers, below the corridor's floor) only to PYRAMID_BELOW_EYE under your eye: what's lower is
 	 * behind the towers between you and it, and VDP1 has no depth buffer, so it filled all of it
 	 * anyway, a third of the screen behind the towers: looking back from the CD block's hub, 60
@@ -3173,7 +3249,8 @@ static void arena_pyramid_add(const corridor *passage)
 	 * Only while you're stood on a roof, though (city_roof_under: your eye at most a jump over it).
 	 * The lift takes you up to 4000 over the city, still deep by city_deep's measure: up there you
 	 * see over the towers, and the pyramid ended 200 under your eye, its bottom cut off in the air
-	 * (the user, 2026-11-13: "the pyramid bottom clips when viewed from elevator")
+	 * (the user, 2026-11-13: "the pyramid bottom clips when viewed from elevator"). Now always to
+	 * the board: below)
 	 */
 	const int top = WALL_TOP_Z, low = CORRIDOR_TOP_ON_FOOT;
 	const int a0 = passage->across_min, a1 = passage->across_max;
@@ -3186,17 +3263,22 @@ static void arena_pyramid_add(const corridor *passage)
 	 * near by one depth a polygon, and a piece of a face that big sorts anywhere
 	 */
 	const bool inside = across > a0 && across < a1 && out > 0 && out < CORRIDOR_LENGTH + GREY_DOORWAY && z < low;
-	const int base = inside ? low
-					 : city_deep() && z - PYRAMID_BELOW_EYE > CITY_GROUND && city_roof_under(out, level_eye_across, z) >= 0
-						 ? z - PYRAMID_BELOW_EYE
-																		   : CITY_GROUND;
+	/*
+	 * (Till 2026-11-28 also cut to PYRAMID_BELOW_EYE under your eye while you stood on a roof deep
+	 * in the city. Up the CD block's lift it went down to the ground at once as the lift lifted you
+	 * off the roof: the user, "the landscaps, the city roofs and the pyramid ... pop in and out".
+	 * At 30 fps on foot (input.c, framerate_follow) the fill's affordable: bench.steps, the hub's
+	 * views, as before)
+	 */
+	const int base = inside ? low : CITY_GROUND;
 	const int run = WALL_TOP_Z - base;				  // out from the wall to where it ends
 	const int half = passage->wall, far = half + run; // the arena's half width; and its foot's
 	const int back = -2 * half;						  // the opposite wall, out
 	level_mesh m;
 
-	level_mesh_begin(&m, pyramid_points, pyramid_polygons, pyramid_attributes, PYRAMID_FACES * FRUSTUM_POLY_MAX,
-					 PYRAMID_FACES * (FRUSTUM_POLY_MAX / 2));
+	if (corridor_meshes == JO_NULL)
+		return; // (its arrays are the corridor's: none yet)
+	level_mesh_begin(&m, pyramid_points, pyramid_polygons, pyramid_attributes, PYRAMID_POINTS, PYRAMID_QUADS);
 	{
 		// The corridor's side: left and right of it (each from the arena's corner to the corridor's
 		// wall at the top, from the foot's corner at the bottom),
@@ -3206,21 +3288,32 @@ static void arena_pyramid_add(const corridor *passage)
 		const int ceiling[4][3] = {{0, a0, top}, {0, a1, top}, {PYRAMID_TUNNEL_OUT, a1, low}, {PYRAMID_TUNNEL_OUT, a0, low}};
 		const int under[4][3] = {{PYRAMID_FLOOR_OUT, a0, 0}, {PYRAMID_FLOOR_OUT, a1, 0}, {run, a1, base}, {run, a0, base}};
 
-		pyramid_face(&m, passage, left, 4, PYRAMID_FRONT, JO_3D_SORT_MAX);
-		pyramid_face(&m, passage, right, 4, PYRAMID_FRONT, JO_3D_SORT_MAX);
+		const int wall[4][3] = {{0, a0, low}, {0, a0, top}, {0, a1, top}, {0, a1, low}};
+
+		if (pyramid_face(&m, passage, left, 4, PYRAMID_FRONT, JO_3D_SORT_MAX))
+			pyramid_face_lines(&m, passage, left, 1);
+		if (pyramid_face(&m, passage, right, 4, PYRAMID_FRONT, JO_3D_SORT_MAX))
+			pyramid_face_lines(&m, passage, right, 3);
 		if (base < 0) // (not if it ends above the corridor's floor)
 			pyramid_face(&m, passage, under, 4, PYRAMID_FRONT, JO_3D_SORT_MAX);
-		// The tunnel, only from in it or looking into it down the corridor: its ceiling, its
-		// cheeks (a triangle over each wall, from the arena's top down to where the slope meets
-		// the wall's top) and its back (the arena's wall over the mirror)
-		if (inside)
+		/*
+		 * The tunnel's ceiling (the slope over the corridor) and its back (the arena's wall over the
+		 * breach, above the pane: add_breach_pane), from anywhere they're in view. Till 2026-11-29
+		 * only from under the corridor walls' tops (`inside`): from the ledge in the corridor (out
+		 * 2450-2650, your eye above them), and from the city looking down the corridor, the slot over
+		 * the breach was open and VDP2's pink sky showed through it (the user: "the pink sky comes in")
+		 */
+		pyramid_face(&m, passage, ceiling, 4, PYRAMID_FRONT, JO_3D_SORT_MAX);
+		pyramid_face(&m, passage, wall, 4, PYRAMID_INSIDE, JO_3D_SORT_MAX);
+		// Its cheeks (a triangle over each wall, from the arena's top down to where the slope meets
+		// the wall's top), from in line with the corridor (between its walls, at any height: from the
+		// ledge too, where they were left out and two corners of sky showed); from beside it they're
+		// behind its walls
+		if (across > a0 && across < a1)
 		{
 			const int cheek0[3][3] = {{0, a0, top}, {PYRAMID_TUNNEL_OUT, a0, low}, {0, a0, low}};
 			const int cheek1[3][3] = {{0, a1, top}, {PYRAMID_TUNNEL_OUT, a1, low}, {0, a1, low}};
-			const int wall[4][3] = {{0, a0, low}, {0, a0, top}, {0, a1, top}, {0, a1, low}};
 
-			pyramid_face(&m, passage, ceiling, 4, PYRAMID_FRONT, JO_3D_SORT_MAX);
-			pyramid_face(&m, passage, wall, 4, PYRAMID_INSIDE, JO_3D_SORT_MAX);
 			pyramid_face(&m, passage, cheek0, 3, PYRAMID_INSIDE, JO_3D_SORT_CENTER);
 			pyramid_face(&m, passage, cheek1, 3, PYRAMID_INSIDE, JO_3D_SORT_CENTER);
 		}
@@ -3231,19 +3324,22 @@ static void arena_pyramid_add(const corridor *passage)
 	{
 		const int face[4][3] = {{back, -half, top}, {0, -half, top}, {run, -far, base}, {back - run, -far, base}};
 
-		pyramid_face(&m, passage, face, 4, PYRAMID_SIDE, JO_3D_SORT_MAX);
+		if (pyramid_face(&m, passage, face, 4, PYRAMID_SIDE, JO_3D_SORT_MAX))
+			pyramid_face_lines(&m, passage, face, 0);
 	}
 	if (across - half + (z - top) > 0)
 	{
 		const int face[4][3] = {{0, half, top}, {back, half, top}, {back - run, far, base}, {run, far, base}};
 
-		pyramid_face(&m, passage, face, 4, PYRAMID_SIDE, JO_3D_SORT_MAX);
+		if (pyramid_face(&m, passage, face, 4, PYRAMID_SIDE, JO_3D_SORT_MAX))
+			pyramid_face_lines(&m, passage, face, 0);
 	}
 	if (back - out + (z - top) > 0)
 	{
 		const int face[4][3] = {{back, half, top}, {back, -half, top}, {back - run, -far, base}, {back - run, far, base}};
 
-		pyramid_face(&m, passage, face, 4, PYRAMID_SIDE, JO_3D_SORT_MAX);
+		if (pyramid_face(&m, passage, face, 4, PYRAMID_SIDE, JO_3D_SORT_MAX))
+			pyramid_face_lines(&m, passage, face, 0);
 	}
 	// Its flat top, over the arena: from above it (the lift)
 	if (z > top)
@@ -3311,14 +3407,18 @@ static void grey_top_add(level_mesh *m, const grey_box *a, const grey_box *b, un
 				   grey_top_colour(a->height), LEVEL_FOG_CAPPED, JO_3D_SORT_CENTER, false);
 }
 
-#define GREY_LID_EYE 900	// the eye this far over the corridor's floor: over every roof (400) by 500
 #define GREY_LID_REACH 2500 // blocks further than this along the floor (level_reach) are tops only
 #define GREY_TOPS_REACH 6000 // and further than this, one lid a block
 static bool grey_block_lid(level_mesh *m, const grey_group *group, const frustum_point *e, unsigned crossed)
 {
 	const int reach = level_reach(group->middle.x, group->middle.y);
 
-	if (e->z < GREY_LID_EYE || group->hub || group->first < CORRIDOR_BOXES || reach < GREY_LID_REACH)
+	/*
+	 * Only a block wholly under your eye: from above, its sides are slivers. Each block becomes its
+	 * roofs as your eye passes its top, once, not all at once at a height (till 2026-11-28 at 900
+	 * over the corridor's floor, GREY_LID_EYE: the city came back in one frame up the lift)
+	 */
+	if (group->middle.z + group->half.z >= e->z || group->hub || group->first < CORRIDOR_BOXES || reach < GREY_LID_REACH)
 		return false;
 	/*
 	 * Beyond GREY_TOPS_REACH, one lid at the four's average height: a block's a few pixels there,
@@ -3433,20 +3533,17 @@ static void grey_groups_draw(level_mesh *m, int part)
 		if (!city && corridor_hidden)
 			continue; // the corridor's boxes, from a roof that can't see into it
 		/*
-		 * The far city, simplified away (the user, 2026-11-16): a block wholly in full fog and all
-		 * of it under your eye is drawn near black (its colour 16 steps darker: 2-4 of 31) against
-		 * the floor, which is black there (the floor's fog: the same distances). Nothing of it
-		 * shows, so none of it's worked out. A block standing over your eye stays: against the sky
-		 * its outline shows. Up the CD block's lift that's nearly all of the far city; in the
-		 * streets, the lower blocks. Measured: leaving out all beyond 4000 saved 10-20% of a frame
-		 * in the streets (0880)
+		 * (A block wholly in full fog and under your eye was left out here from 2026-11-16, near
+		 * black on the black floor; saved 10-20% of a frame at 0880 at 60 fps. Up the CD block's
+		 * lift each block went as your eye passed its top, and all came back at once as lids at 900
+		 * (the user, 2026-11-28: "As you go up the elevator, landscapes pop in and out, and so does
+		 * the city. We need to ensure all these things stay, even at a low resolution"; counted in
+		 * lift_city_stays.steps: up to 35 blocks gone between the roofs and 900). Now nothing's
+		 * left out for the fog: a far block under your eye is its roofs only (grey_block_lid), cheap,
+		 * at 30 fps on foot)
 		 */
 		if (!grey_group_seen(seen, group))
 			continue; // none of its towers is seen from this patch of roof (city_seen)
-		if (city && !group->hub && e->z < GREY_LID_EYE && group->middle.z + group->half.z < e->z &&
-			object_fog_box_full(group->middle.x - group->half.x, group->middle.x + group->half.x,
-								group->middle.y - group->half.y, group->middle.y + group->half.y))
-			continue;
 		// The screen's edges, and the doorway's if the group is in the other room from you (from
 		// the city, the corridor's boxes stand on its floor: only the planes that can hide that)
 		const unsigned planes =
@@ -3502,8 +3599,6 @@ static void grey_groups_draw(level_mesh *m, int part)
 				continue; // hidden from this patch of roof (city_seen)
 			if (city && floor_hides_box(&stand_floor, r->x_min, r->x_max, r->y_min, r->y_max, b->height))
 				continue; // all of it below your roof's edge, behind the roof (game/floor_hides.h)
-			if (city && !b->lit && e->z < GREY_LID_EYE && b->height < e->z && object_fog_box_full(r->x_min, r->x_max, r->y_min, r->y_max))
-				continue; // under your eye in full fog: near black on the black floor (as its block, above)
 			if (crossed != 0)
 			{
 				const frustum_point middle = {b->centre.x, b->centre.y, b->middle};
@@ -3766,7 +3861,7 @@ static unsigned int corridor_frame = 0; // the frames the corridor's walls are d
 static void corridor_walls_add(const corridor *passage)
 {
 	world_point from[CORRIDOR_FACES], to[CORRIDOR_FACES];
-	const jo_color base = corridor_pulse(corridor_frame++);
+	const jo_color base = corridor_pulse(corridor_frame += (unsigned)jo_core_get_framerate()); // (fields: the same pace at 30 fps)
 	// Each piece's two parts, bottom to top
 	const int part_bottom[2] = {WALL_BOTTOM_Z, WALL_BASE_TOP_Z};
 	const int part_top[2] = {WALL_BASE_TOP_Z, CORRIDOR_TOP_ON_FOOT};
@@ -4325,6 +4420,48 @@ void level_body_clear(void)
 	body_on = false;
 }
 
+static bool body_console = false; // posed at the CD room's podium (BODY_CONSOLE): level_body_draw shows less
+
+/*
+ * Off the data bus (game/landing.h), the camera starts behind you: the body's ahead of it, not
+ * round it (body_ahead_x, _y: whole units, the same the camera was moved back by), its head drawn
+ * while the camera's outside it, and brightening out of nothing (body_glow_skin: the glass skin
+ * scaled, 12 colours a frame)
+ */
+static int body_ahead_x = 0, body_ahead_y = 0;
+static bool body_head = false;
+static int body_glow = 256;
+static body_skin body_glow_skin;
+
+void level_body_arrival(int ahead_x, int ahead_y, int glow, bool head)
+{
+	body_ahead_x = ahead_x;
+	body_ahead_y = ahead_y;
+	body_head = head;
+	body_glow = glow;
+	if (glow >= 256)
+	{
+		body_look = &body_skin_glass;
+		return;
+	}
+	for (int i = 0; i < BODY_PARTS; ++i)
+	{
+		const unsigned short colours[2] = {body_skin_glass.fill[i], body_skin_glass.rim[i]};
+		unsigned short *out[2] = {&body_glow_skin.fill[i], &body_glow_skin.rim[i]};
+
+		// Each channel (5 bits) times the glow: bit 15 kept, so never see-through. (Unsigned: a
+		// signed shift is a libgcc call on the SH-2)
+		for (int k = 0; k < 2; ++k)
+		{
+			const unsigned c = colours[k], g = (unsigned)(glow < 0 ? 0 : glow);
+
+			*out[k] = (unsigned short)(0x8000 | (((((c >> 10) & 31) * g) >> 8) << 10) | (((((c >> 5) & 31) * g) >> 8) << 5) |
+									   (((c & 31) * g) >> 8));
+		}
+	}
+	body_look = &body_glow_skin;
+}
+
 void level_body_set(body *b, body_state *state, int yaw, int feet)
 {
 	// The way you face, and your right, x1024 (walker.h: yaw 0 faces north, -y; right is east, -x)
@@ -4333,6 +4470,7 @@ void level_body_set(body *b, body_state *state, int yaw, int feet)
 	int ground;
 
 	body_on = false;
+	body_console = state->mode == BODY_CONSOLE;
 	if (!level_view_on)
 		return;
 	// Your eye is the camera's: however high that is above your feet now (its bob, a landing's dip,
@@ -4347,8 +4485,9 @@ void level_body_set(body *b, body_state *state, int yaw, int feet)
 	{
 		const body_point *j = &b->joint[k];
 
-		body_world[k].x = (level_view.eye.x << BODY_SUB_SHIFT) + (ASR(j->x * right_x + j->y * forward_x, 10));
-		body_world[k].y = (level_view.eye.y << BODY_SUB_SHIFT) + (ASR(j->x * right_y + j->y * forward_y, 10));
+		// (round the camera's eye; off the bus, ahead of it: level_body_arrival)
+		body_world[k].x = ((level_view.eye.x + body_ahead_x) << BODY_SUB_SHIFT) + (ASR(j->x * right_x + j->y * forward_x, 10));
+		body_world[k].y = ((level_view.eye.y + body_ahead_y) << BODY_SUB_SHIFT) + (ASR(j->x * right_y + j->y * forward_y, 10));
 		body_world[k].z = ground + j->z;
 	}
 	body_on = true;
@@ -4428,6 +4567,12 @@ static void body_mirror_job(void)
 	body_build(false, true);
 }
 
+// A forearm's: from an elbow (the console's pose draws only these and the hands)
+static bool bone_from_elbow(int joint)
+{
+	return joint == BODY_ELBOW || joint == BODY_ELBOW + BODY_SIDE;
+}
+
 void level_body_draw(bool own_eyes)
 {
 	if (own_eyes)
@@ -4447,8 +4592,8 @@ static void body_build(bool own_eyes, bool in_job)
 	int across[BODY_BONES][3]; // each bone's across, 1024 long (body_across)
 	bool seen[BODY_BONES];	   // drawn this pass, and not end on
 
-	if (!body_on || !level_view_on)
-		return;
+	if (!body_on || !level_view_on || body_glow <= 0)
+		return; // (off the bus, a glow of 0: not there yet)
 	/*
 	 * Far off in the mirror (over BODY_FAR from the reflected eye: you're under 30 pixels tall), a
 	 * silhouette: each strip filled in its rim's colour, no rim drawn, no hands or feet (a pixel
@@ -4475,8 +4620,17 @@ static void body_build(bool own_eyes, bool in_job)
 	{
 		const int part = body_bones[i].part;
 
-		seen[i] = !(own_eyes && i < BODY_BONES_HEAD) && !(far_off && (part == BODY_PART_HAND || part == BODY_PART_FOOT)) &&
-				  body_across(i, &fine, across[i]);
+		/*
+		 * At the CD room's podium, from your own eyes, only your forearms and hands: the rest's under
+		 * the view, and your upper arms start behind your eye (cut at the near plane every frame, and
+		 * big on the screen: the panel went from 83% of a frame to 99% with them, cd_bit_cpu.steps)
+		 */
+		const bool console_hidden = own_eyes && body_console && part != BODY_PART_HAND &&
+									bone_from_elbow(body_bones[i].from) == false;
+
+		// (the head: not from inside it. Off the bus, seen from behind, it is: body_head)
+		seen[i] = !(own_eyes && !body_head && i < BODY_BONES_HEAD) && !(far_off && (part == BODY_PART_HAND || part == BODY_PART_FOOT)) &&
+				  !console_hidden && body_across(i, &fine, across[i]);
 	}
 	for (int i = 0; i < BODY_BONES; ++i)
 	{
@@ -4572,6 +4726,9 @@ static void body_build(bool own_eyes, bool in_job)
 	// pass comes after slave_draw_end
 	if (in_job)
 		slave_draw_mesh_here(&body_mesh); // on the slave, which built it
+	else if (own_eyes && body_console)
+		jo_3d_mesh_draw(&body_mesh); // (at the podium, this CPU: handed to the slave in the CD room, the master
+									 // waited for it and the panel went from 86% to 99%, the cause not found; the glow's job did the same)
 	else
 		slave_draw_mesh(&body_mesh);
 }
@@ -5389,6 +5546,35 @@ static void sky_box(level_mesh *m, world_point a, world_point b, int bottom, int
 #define DISC_SLATE_ALT JO_COLOR_RGB(46, 52, 80)
 #define DISC_READING JO_COLOR_RGB(96, 108, 146)
 #define DISC_READ_SHIFT 3 // the sector at the laser moves on every 8 frames: round in about a second
+/*
+ * Until the CD block's puzzle is solved, the disc isn't right (the user, 2026-11-28: "Can this disc
+ * on the landmark show red sectors, maybe flashing, to show that its not working quite right - then
+ * when the puzzle is solved, it can show as it does now"): three of its sectors are damaged, flashing
+ * between a bright and a dark red, a beat of 16 frames each (the flash's the one change: no point
+ * moves). Solved (level_cd_mended), it's whole again
+ */
+#define DISC_DAMAGED JO_COLOR_RGB(200, 30, 36)
+#define DISC_DAMAGED_DIM JO_COLOR_RGB(84, 16, 22)
+#define DISC_DAMAGED_SECTORS 0x52 // which (a bit each): 1, 4 and 6, spread round it
+#define DISC_FLASH_SHIFT 4
+static bool disc_mended = false;
+static unsigned int disc_frame = 0; // the sky's frame, for the mirror's copy of the disc (it has none)
+
+void level_cd_mended(bool mended)
+{
+	disc_mended = mended;
+}
+
+// A sector's colour: its slate (two, turn about), the read's paler one at `reading`, or, while it's
+// not mended, a damaged one's flashing red
+static jo_color disc_sector_colour(int k, int reading)
+{
+	static const unsigned char sector_bit[8] = {1, 2, 4, 8, 16, 32, 64, 128}; // (no shift by a variable)
+
+	if (!disc_mended && (DISC_DAMAGED_SECTORS & sector_bit[k]))
+		return ((disc_frame >> DISC_FLASH_SHIFT) & 1) ? DISC_DAMAGED : DISC_DAMAGED_DIM;
+	return k == reading ? DISC_READING : (k & 1) ? DISC_SLATE_ALT : DISC_SLATE;
+}
 #define DRIVE_SIDE_X JO_COLOR_RGB(40, 44, 66)
 #define DRIVE_SIDE_Y JO_COLOR_RGB(30, 34, 54)
 #define DRIVE_UNDER JO_COLOR_RGB(22, 24, 40)
@@ -5407,6 +5593,8 @@ static void disc_add(level_mesh *m, int side, int wall, int middle, unsigned int
 	static const short round[8][2] = {{1024, 0}, {724, 724}, {0, 1024}, {-724, 724}, {-1024, 0}, {-724, -724}, {0, -1024}, {724, -724}};
 	const int reading = (int)((frame >> DISC_READ_SHIFT) & 7);
 	const world_point centre = city_hub_point(side, wall, middle, 0, CITY_DISC_OFFSET);
+
+	disc_frame = frame;
 	// The beam's foot: the hub's roof, 1400 under the arena's floor. From the arena that part is
 	// underground: drawn, it showed as a line down across the floor in front of the wall (the
 	// floor's VDP2, behind every polygon: film 2026-11-12). There it starts at the floor's height
@@ -5431,7 +5619,7 @@ static void disc_add(level_mesh *m, int side, int wall, int middle, unsigned int
 			{centre.x + (ASR(round[next][0] * CITY_DISC_RADIUS, 10)), centre.y + (ASR(round[next][1] * CITY_DISC_RADIUS, 10)), CITY_DISC_HEIGHT},
 			{centre.x + (ASR(round[next][0] * CITY_DISC_HOLE, 10)), centre.y + (ASR(round[next][1] * CITY_DISC_HOLE, 10)), CITY_DISC_HEIGHT}};
 
-		sky_face(m, c, k == reading ? DISC_READING : (k & 1) ? DISC_SLATE_ALT : DISC_SLATE);
+		sky_face(m, c, disc_sector_colour(k, reading));
 	}
 	/*
 	 * The spindle and the rail only near the hub (within DRIVE_DETAIL along the floor): from
@@ -5531,7 +5719,7 @@ static void mirror_far_wall(const corridor *passage)
 		const unsigned crossed = frustum_classify(&level_view, c, 4, edges);
 
 		if (crossed != FRUSTUM_OUTSIDE)
-			level_face_add(&m, c, 4, crossed, (k & 1) ? DISC_SLATE_ALT : DISC_SLATE, LEVEL_FOG_NONE, JO_3D_SORT_PREVIOUS, false);
+			level_face_add(&m, c, 4, crossed, disc_sector_colour(k, -1), LEVEL_FOG_NONE, JO_3D_SORT_PREVIOUS, false);
 	}
 	far_mesh.data.points = far_points;
 	far_mesh.data.polygons = far_polygons;
@@ -5539,6 +5727,174 @@ static void mirror_far_wall(const corridor *passage)
 	far_mesh.data.point_count = (unsigned short)m.point_count;
 	far_mesh.data.polygon_count = (unsigned short)m.quad_count;
 	jo_3d_mesh_draw(&far_mesh);
+}
+
+/*
+ * The two data buses to High Work RAM (docs/WORK_RAM.md, "Draft 2": tools/ram_banks_plan.py draws
+ * them): from Low's corners by the pyramid (column 0, rows 0 and E), out north and south round the
+ * pyramid, across past the arena, and back in to High's same corners, mirrored. High Work RAM isn't
+ * built, so they're seen, not walked: each starts BUS_GAP out from its corner tower's middle (its
+ * roof's edge, then air no jump clears), as the A-bus does (abus_add). They rise from the roofs to
+ * BUS_TOP as they leave Low (over the guard pages: seen across the city, and from the lift) and come
+ * back down to High's roofs.
+ *
+ * Each bus is a row of sectors, BUS_SECTORS of them, numbered from Low's end: 4 up the first leg,
+ * 10 across, 4 down the last. What they show is what's been loaded (the user, 2026-11-29: "Before
+ * the CD ROM level, we need to indicate that that part of the city level 'has not loaded'. The
+ * design language should be clear from the completion animation that those areas are now
+ * unlocked"):
+ *
+ *  - Not loaded (the CD block's puzzle not solved): grey sectors, the grey of a sector the window's
+ *    not read yet (cd_window.h), now and then one dimming, as if it was tried and failed. Or, with
+ *    the pause menu's "Not loaded" at wireframe, the same sectors as outlines only.
+ *  - Loading: solved, the sectors go green one after another from Low's end, one every
+ *    BUS_FILL_EVERY fields, as the window's map showed them doing ("LOADING"). Only while a sector's
+ *    in view does it go on: it waits for you to look (you solve it in the room, where the city's
+ *    not drawn; it's seen on the ride down, or whenever you first turn to a bus).
+ *  - Loaded: the buses as the A-bus is, the cartridge's slate, data on them: a green sector
+ *    running from Low's end out, again and again.
+ *
+ * Each sector's one quad, cut to the view as the landmarks are (sky_face). Their corners are sums:
+ * the legs run along the world's axes (the plan's: x out, y across), so a sector's ends are its
+ * leg's start plus its number times a step (no square root, no division but the one step a frame
+ * of the long leg, as its length depends on the arena's wall). A sector more than BUS_SEEN from the
+ * eye isn't drawn: past ~32 000 jo's 16.16 numbers overflow (the far ends are ~47 000 apart), and
+ * there a sector 240 wide is a pixel
+ */
+#define BUS_GAP 900				   // from the corner tower's middle to the bus: its roof's half (250), then 650 of air
+#define BUS_BEYOND_WALL 5500	   // across from the corridor's line: past the arena's wall by the pyramid's foot (4500) and 1000
+#define BUS_TOP 1500			   // its height across: the arena walls' top (the pyramid's at 8000 from the middle there)
+#define BUS_HALF 200			   // half its width (wider than the A-bus: its sectors must read from Low)
+#define BUS_SECTOR_GAP 600		   // between two sectors along it: a quarter of one, so they read as sectors from afar (160 closed up: buses_not_loaded.steps)
+#define BUS_RAMP_SECTORS 4		   // up the first leg, and down the last (a power of 2: the rise is a shift)
+#define BUS_RAMP_SHIFT 2
+#define BUS_ACROSS_SECTORS 10	   // along the leg across
+#define BUS_SECTORS (2 * BUS_RAMP_SECTORS + BUS_ACROSS_SECTORS)
+#define BUS_FILL_SHIFT 4		   // loading: a sector every 16 fields (18 in ~5 s)
+#define BUS_SEEN 24000			   // drawn within this of the eye, each way
+#define BUS_UNREAD JO_COLOR_RGB(110, 120, 150)	   // not loaded: the window's grey of a sector not read
+#define BUS_UNREAD_DIM JO_COLOR_RGB(52, 58, 78)	   // one tried and failed, a moment
+#define BUS_READ JO_COLOR_RGB(90, 255, 130)		   // loaded: the window's green of a sector read
+#define BUS_LOADED_DARK JO_COLOR_RGB(62, 74, 104) // loaded, between the data: the A-bus's slate (ABUS_DARK)
+
+static int bus_fill = 0; // fields of loading seen (BUS_FILL_SHIFT: the sectors green so far)
+
+/*
+ * A sector's colour, by its number from Low's end: not loaded, loading or loaded (above). `outline`
+ * is set for a sector that's to be drawn as its outline (not loaded, in the wireframe look)
+ */
+static jo_color data_bus_colour(int k, unsigned int frame, bool *outline)
+{
+	const int green = bus_fill >> BUS_FILL_SHIFT;
+
+	*outline = false;
+	if (disc_mended && green > BUS_SECTORS + 2)
+	{
+		// Loaded: data along it, a green sector from Low's end out every 32 steps of 8 fields (the
+		// count past the last sector is the wait before the next)
+		return (int)((frame >> 3) & 31) == k ? BUS_READ : BUS_LOADED_DARK;
+	}
+	if (disc_mended && k < green)
+		return BUS_READ;
+	*outline = settings_value(&game_settings, SETTING_NOT_LOADED) == NOT_LOADED_WIREFRAME;
+	// Not loaded: one sector in 32 dims for 4 fields, a different one each time (7 apart: a mask)
+	return (((frame >> 2) + (unsigned)k * 7) & 31) == 0 ? BUS_UNREAD_DIM : BUS_UNREAD;
+}
+
+static void data_bus_add(level_mesh *m, int side, int wall, int middle, unsigned int frame)
+{
+	const frustum_point *e = &level_view.eye;
+	// Low's column 0 and High's, out from the arena's wall (High's mirrored behind the arena)
+	const int low_out = (city_tower_at(0, 0)->out_min + city_tower_at(0, 0)->out_max) >> 1;
+	const int high_out = -2 * wall - low_out;
+	// The long leg's step: its length depends on the wall (one division a frame, for both buses)
+	const int across_step = (low_out - high_out - 2 * BUS_HALF) / BUS_ACROSS_SECTORS;
+	bool seen = false;
+
+	for (int bus = 0; bus < 2; ++bus)
+	{
+		const city_tower *corner = city_tower_at(0, bus == 0 ? 0 : CITY_ROWS - 2); // rows 0 and E
+		const int sign = bus == 0 ? -1 : 1;										  // north: less across
+		const int start = middle + ((corner->across_min + corner->across_max) >> 1) + sign * BUS_GAP;
+		const int line = middle + sign * (wall + BUS_BEYOND_WALL); // the long leg's middle line
+		const int far = line + sign * BUS_HALF;					   // the ramps run to its far edge
+		const int ramp_step = ASR(far - start, BUS_RAMP_SHIFT); // (negative going north)
+		const int low = corner->height;
+
+		for (int k = 0; k < BUS_SECTORS; ++k)
+		{
+			// The sector's two ends along its leg (o: out, a: across), its two heights, and its width
+			int o0, o1, a0, a1, z0, z1;
+			frustum_point c[4];
+			bool outline;
+			jo_color colour;
+
+			if (k < BUS_RAMP_SECTORS)
+			{
+				// Up out of Low: along across, rising
+				o0 = o1 = low_out;
+				a0 = start + k * ramp_step;
+				a1 = a0 + ramp_step - sign * BUS_SECTOR_GAP;
+				z0 = low + ASR((BUS_TOP - low) * k, BUS_RAMP_SHIFT);
+				z1 = low + ASR((BUS_TOP - low) * (k + 1), BUS_RAMP_SHIFT);
+			}
+			else if (k < BUS_RAMP_SECTORS + BUS_ACROSS_SECTORS)
+			{
+				// Across, past the arena, at the top: along out, from Low's side to High's
+				const int i = k - BUS_RAMP_SECTORS;
+
+				a0 = a1 = line;
+				o0 = low_out - BUS_HALF - i * across_step;
+				o1 = o0 - across_step + BUS_SECTOR_GAP;
+				z0 = z1 = BUS_TOP;
+			}
+			else
+			{
+				// Down into High: the first leg mirrored, from the far edge back in
+				const int i = k - BUS_RAMP_SECTORS - BUS_ACROSS_SECTORS;
+
+				o0 = o1 = high_out;
+				a0 = far - i * ramp_step;
+				a1 = a0 - ramp_step + sign * BUS_SECTOR_GAP;
+				z0 = BUS_TOP - ASR((BUS_TOP - low) * i, BUS_RAMP_SHIFT);
+				z1 = BUS_TOP - ASR((BUS_TOP - low) * (i + 1), BUS_RAMP_SHIFT);
+			}
+			{
+				// Its corners in the world: the ends' middles, then BUS_HALF either side of the leg
+				const world_point p0 = corridor_point_behind(side, wall, o0, a0), p1 = corridor_point_behind(side, wall, o1, a1);
+				const int along_x = p0.x != p1.x; // which world axis the leg runs along
+				const int wx = along_x ? 0 : BUS_HALF, wy = along_x ? BUS_HALF : 0;
+
+				if (JO_ABS(((p0.x + p1.x) >> 1) - e->x) > BUS_SEEN || JO_ABS(((p0.y + p1.y) >> 1) - e->y) > BUS_SEEN)
+					continue;
+				c[0] = (frustum_point){p0.x - wx, p0.y - wy, z0};
+				c[1] = (frustum_point){p1.x - wx, p1.y - wy, z1};
+				c[2] = (frustum_point){p1.x + wx, p1.y + wy, z1};
+				c[3] = (frustum_point){p0.x + wx, p0.y + wy, z0};
+			}
+			colour = data_bus_colour(k, frame, &outline);
+			{
+				const int before = m->quad_count;
+
+				sky_face(m, c, colour);
+				seen |= m->quad_count > before;
+				/*
+				 * The wireframe look: jo draws a polygon and a polyline from the same corners, and
+				 * only the command differs (jo_3d_set_mesh_polygon_wireframe sets the same; it also
+				 * resets the sort, and checks the mesh's polygon count, which isn't set till the end)
+				 */
+				if (outline)
+					for (int q = before; q < m->quad_count; ++q)
+						m->attributes[q].direction = JO_VDP1_DIRECTION_COMMAND(JO_VDP1_POLYLINE);
+			}
+		}
+	}
+	// Loading goes on while a sector's in sight (and stops once all are green: it stays loaded).
+	// Not mended (a fresh puzzle), it starts again from none
+	if (!disc_mended)
+		bus_fill = 0;
+	else if (seen && (bus_fill >> BUS_FILL_SHIFT) <= BUS_SECTORS + 2)
+		bus_fill += jo_core_get_framerate();
 }
 
 // How far the sky's slid with you (game/sky_slide.h): set as you're moved, eased back a frame at a time
@@ -5588,7 +5944,14 @@ void level_sky_draw(int side, int wall, int middle, unsigned int frame, int plac
 	}
 	if (place != PLACE_CD_BLOCK)
 		disc_add(&m, side, wall + slide_out, middle + slide_across, frame, place, in_lift);
-	sky_slide_step(&the_sky_slide); // a step back to where everything stands, each frame
+	/*
+	 * The data buses to High Work RAM (loaded once the CD's read), after the disc: up to 36 faces
+	 * more, and if the sky's mesh fills (SKY_QUADS), it's their sectors that go, not the disc's
+	 */
+	if (extras && place == PLACE_WORK_RAM && portal.outside)
+		data_bus_add(&m, side, wall, middle, frame);
+	for (int f = 0; f < jo_core_get_framerate(); ++f) // (a step a field: the same pace at 30 fps)
+		sky_slide_step(&the_sky_slide); // a step back to where everything stands, each frame
 	if (m.quad_count == 0)
 		return;
 	sky_mesh.data.points = sky_points;
@@ -5792,4 +6155,1652 @@ void level_beam_draw(const drone_beam *beam, jo_color sheet, jo_color edge)
 	scan_mesh.data.polygon_count = (unsigned short)m.quad_count;
 	// Drawn by the master: handed to the slave it was worse out in the city (drone_draw.c)
 	jo_3d_mesh_draw(&scan_mesh);
+}
+
+/*
+ * The CD block's control room (game/cd_room.h; docs/CD_BLOCK.md), in place of the city once you're
+ * up the lift: a box seen from inside, the panel's desk along its far end, the end wall over it with
+ * the window, the lift's pad in the floor by the hatch's end and the post beside it with its button.
+ * No fog (it's all near). The window is dark glass and the panel bare for now: its controls and the
+ * disc behind the glass come later.
+ *
+ * VDP1 has no depth: the room's shell (floor, ceiling, walls) is a convex box, and from inside a
+ * convex box no face of it ever covers another, so the shell's faces go in any order. What stands in
+ * it (the desk, the post, the tubes) must go after them: the shell's sorted by its farthest point and
+ * those by their nearest. The floor stops at the desk's front and round the pad, and the end wall at
+ * the desk's top and round the window: nothing laid over anything (AGENTS.md, 3D without glitches)
+ *
+ * The light (game/tube_light.h): two strip lights hung under the ceiling, across the room, one over
+ * the panel's zone and one over the pad. The room's cut in two bays at CD_ROOM_BAY_SPLIT, and each
+ * bay's ceiling, walls and floor are lit by its own tube: their flat colour mixed from a dark one
+ * to a lit one by the tube's level, as it flickers (cd_room_lit). That's the whole cost of the light: one colour
+ * worked out per surface per frame, and a few more faces where the bays meet. No Gouraud (it costs
+ * VDP1 time per pixel on faces this big and near: SKILLS.md), no VDP2 colour offset (it would dim
+ * the text, and the seen glow uses it). What gives off light (the tubes, the button) isn't lit:
+ * it's its own colour, and it reads in the dark
+ */
+#define CD_ROOM_FACES (56 + CD_ROOM_SIGN_STROKES + 3 + CD_PODIUM_FACES) // the shell and what stands in it; the sign's letters; the manual's 3; the podium
+#define CD_PODIUM_FACES 6 // its post's 4 sides, its top's lip, its top (cd_podium_add)
+#define CD_ROOM_SIGN_RECTS 3					 // "CD", and "ROM" in two: a textured quad each (cd_room_sign)
+#define CD_ROOM_SIGN_STROKES 24					 // or, where a piece can't be drawn whole, its strokes: 7, 10 and 7 at most
+// Each surface's colour dark (its tube off) and lit (on full): cool white light on the city's navy
+#define CD_ROOM_WALL_DARK JO_COLOR_RGB(10, 12, 32)
+#define CD_ROOM_WALL_LIT JO_COLOR_RGB(62, 74, 128)
+#define CD_ROOM_END_DARK JO_COLOR_RGB(8, 10, 28)
+#define CD_ROOM_END_LIT JO_COLOR_RGB(44, 52, 104)
+#define CD_ROOM_FLOOR_DARK JO_COLOR_RGB(14, 16, 38)
+#define CD_ROOM_FLOOR_LIT JO_COLOR_RGB(84, 92, 140)
+#define CD_ROOM_CEILING_DARK JO_COLOR_RGB(4, 4, 14)
+#define CD_ROOM_CEILING_LIT JO_COLOR_RGB(40, 46, 80)
+#define CD_ROOM_DESK_TOP_DARK JO_COLOR_RGB(20, 22, 50)
+#define CD_ROOM_DESK_TOP_LIT JO_COLOR_RGB(120, 130, 180)
+#define CD_ROOM_DESK_FRONT_DARK JO_COLOR_RGB(12, 14, 36)
+#define CD_ROOM_DESK_FRONT_LIT JO_COLOR_RGB(54, 62, 118)
+#define CD_ROOM_PAD_DARK JO_COLOR_RGB(30, 32, 62)
+#define CD_ROOM_PAD_LIT JO_COLOR_RGB(110, 118, 170)
+#define CD_ROOM_POST_DARK JO_COLOR_RGB(16, 18, 42)
+#define CD_ROOM_POST_LIT JO_COLOR_RGB(70, 78, 130)
+#define CD_ROOM_SHAFT JO_COLOR_RGB(6, 6, 18)  // the lift's shaft, under the floor: no light gets there
+#define CD_ROOM_GLASS JO_COLOR_RGB(2, 4, 16)
+#define CD_ROOM_GLASS_LIT JO_COLOR_RGB(8, 14, 44) // the disc behind it, lit by the laser (game/cd_window.h)
+#define CD_ROOM_BUTTON JO_COLOR_RGB(255, 120, 24) // the city's orange: what's live
+#define CD_ROOM_BUTTON_HOT JO_COLOR_RGB(255, 240, 200) // pulsing to it: press me
+#define CD_ROOM_BUTTON_DIM JO_COLOR_RGB(120, 40, 8)	   // flickering with it: busy (the city's loading)
+// The manual's clipboard on the floor (game/cd_manual.h): a graphite board, a pale card, lit by the
+// hatch's tube (it lies in its bay); its clip is the button's orange, its own light
+#define CD_ROOM_MANUAL_BOARD_DARK JO_COLOR_RGB(8, 8, 16)
+#define CD_ROOM_MANUAL_BOARD_LIT JO_COLOR_RGB(40, 44, 62)
+#define CD_ROOM_MANUAL_CARD_DARK JO_COLOR_RGB(20, 20, 28)
+#define CD_ROOM_MANUAL_CARD_LIT JO_COLOR_RGB(226, 230, 220)
+// A tube: grey glass off, white on; its sides a little dimmer than its underside
+#define CD_ROOM_TUBE_OFF JO_COLOR_RGB(26, 28, 38)
+#define CD_ROOM_TUBE_ON JO_COLOR_RGB(225, 240, 255)
+#define CD_ROOM_TUBE_SIDE_ON JO_COLOR_RGB(150, 170, 215)
+// The window in the end wall (across CD_ROOM_PANEL_END), over the desk: out either way, and up
+#define CD_ROOM_WINDOW_HALF 160
+#define CD_ROOM_WINDOW_BOTTOM 100 // over the floor: the panel's seek row under it (game/cd_panel.h)
+#define CD_ROOM_WINDOW_TOP 230
+#define CD_ROOM_WINDOW_DEPTH 20 // the glass this far behind the wall: the wall round it is a frame
+// The post by the pad, its button on top (where: game/cd_room.h, CD_ROOM_POST_OUT), this high
+#define CD_ROOM_POST_HEIGHT 50
+// The bays: the panel's from its end to here, the hatch's from here to the hatch's end
+#define CD_ROOM_BAY_SPLIT -220
+// The tubes, across the room: out either way, their width along the room, hung this far under the
+// ceiling (their underside) and this thick. Where along the room each is (game/tube_light.h's order)
+#define CD_ROOM_TUBE_HALF 150
+#define CD_ROOM_TUBE_WIDTH 8
+#define CD_ROOM_TUBE_DROP 16
+#define CD_ROOM_TUBE_THICK 8
+static const short cd_room_tube_across[TUBE_LIGHT_TUBES] = {-500, -20}; // over the zone; over the pad
+/*
+ * Its mesh's memory. Up there the city's drawing memory is freed (corridor_meshes_release: input.c,
+ * cd_room_enter), and the room has a block of its own from jo's heap (level_cd_room_memory_take),
+ * given back once the city's taken again going down (the user, 2026-11-25: "Is the city taking up
+ * any RAM while in the CD ROM? If so, make it unallocated"). While the lift carries you through the
+ * hatch, the city still in memory and the room already seen, the room borrows the city's towers'
+ * arrays instead (corridor_memory's grey_points ...): none of the city's drawn those frames.
+ * (Static arrays of its own were 31 KB and, with jo's glows linked in, took the program into the
+ * stack.) Sized for the room's worst: CD_ROOM_FACES faces each cut to FRUSTUM_POLY_MAX corners, and
+ * the panel's controls (cd_panel_add), CD_PANEL_FACES at most, small and all in front of you at the
+ * panel, so counted as uncut quads. A face that doesn't fit is dropped (level_face_add), not
+ * written past the arrays. The towers' arrays are as big or bigger (checked below)
+ */
+// 31 plates, 9 moving parts, the switch's lamp, the hold's gauge, 18 labels, the cursor's 4; and
+// the readout over the window, one quad (cd_window_readout_add). (The capacitors' plates and
+// needles, 4, are now their power displays and the laser's, 3: cd_power_add)
+#define CD_PANEL_FACES (66 + 1)
+/*
+ * The room's faces are only cut to the screen (cd_room_quad: FRUSTUM_SCREEN, the near plane and the
+ * 4 edges), and each plane adds a corner at most: 9 corners, 4 quads (level_face_textured's fan),
+ * not FRUSTUM_POLY_MAX's 20 (counted till 2026-11-26: the arrays were near the towers' with no room
+ * for the window). The window's rectangles (game/cd_window.h) are counted as cut too: from the pad,
+ * looking round, the screen's edge goes through them
+ */
+#define CD_ROOM_CUT_MAX (4 + 5)
+#define CD_ROOM_POINTS ((CD_ROOM_FACES + CD_WINDOW_RECTS) * CD_ROOM_CUT_MAX + CD_PANEL_FACES * 4)
+#define CD_ROOM_QUADS ((CD_ROOM_FACES + CD_WINDOW_RECTS) * ((CD_ROOM_CUT_MAX - 1) / 2) + CD_PANEL_FACES)
+#if CD_ROOM_POINTS > GREY_POINTS_MAX || CD_ROOM_QUADS > GREY_QUADS_MAX
+#error "The CD block room's mesh no longer fits in the towers' arrays (borrowed on the ride)"
+#endif
+// The readout's picture (cd_window_readout_add), in texels: a lamp column and 10 characters across,
+// 4 rows down. Drawn in the room's memory, then copied into its sprite
+#define CD_READOUT_WIDTH (8 + CD_WINDOW_COLUMNS * 8)
+#define CD_READOUT_HEIGHT 40
+// The power column's displays (cd_power_add), in texels: 5 characters, 6 apart (29), a texel either
+// side and a multiple of 8 for VDP1: 32; the letters' 7 rows, 2 over and 3 under
+#define CD_POWER_WIDTH 32
+#define CD_POWER_HEIGHT 12
+// On the wall, at 2 units a texel as the labels
+#define CD_POWER_HALF_X (CD_POWER_WIDTH * CD_PANEL_LABEL_UNITS / 2)	 // 32 units: the meters' own (game/cd_panel.c)
+#define CD_POWER_HALF_AT (CD_POWER_HEIGHT * CD_PANEL_LABEL_UNITS / 2) // 12
+#define CD_POWER_LASER_RISE 31 // the laser's over C1's, as C1's is over C2's
+typedef struct
+{
+	jo_pos3D_fixed points[CD_ROOM_POINTS];
+	jo_3d_polygon polygons[CD_ROOM_QUADS];
+	jo_3d_polygon_attribute attributes[CD_ROOM_QUADS];
+	jo_color readout[CD_READOUT_WIDTH * CD_READOUT_HEIGHT];
+	jo_color power[CD_WINDOW_POWERS][CD_POWER_WIDTH * CD_POWER_HEIGHT];
+} cd_room_memory;
+static cd_room_memory *cd_room_meshes = JO_NULL;
+static jo_3d_mesh cd_room_mesh;
+
+void level_cd_room_memory_take(void)
+{
+	if (cd_room_meshes == JO_NULL) // (NULL: the room's not drawn) First fit: in the city's hole
+		cd_room_meshes = (cd_room_memory *)jo_malloc_with_behaviour(sizeof(cd_room_memory), JO_MALLOC_TRY_REUSE_BLOCK);
+}
+
+void level_cd_room_memory_release(void)
+{
+	if (cd_room_meshes != JO_NULL)
+		jo_free(cd_room_meshes);
+	cd_room_meshes = JO_NULL;
+}
+
+/*
+ * The city's drawing memory back, a step a frame (input.c calls it each frame till it says it's
+ * done, and only then lets the lift go down): its blocks taken and cleared (corridor_meshes_take);
+ * then its boxes worked out for the corridor (grey_boxes_work_out: else the first frame that draws
+ * the city would). The city's tables themselves never left: they're fixed data
+ */
+bool level_city_load_step(const corridor *passage)
+{
+	if (corridor_meshes == JO_NULL)
+	{
+		// The room's block given back first, then the city's taken, first fit: into the hole both
+		// left, where the city was. The room's drawn in the city's arrays from this frame on
+		level_cd_room_memory_release();
+		corridor_meshes_take();
+		return false;
+	}
+	if (passage != JO_NULL && passage->open && grey_boxes_for != passage->wall * 4 + passage->side)
+	{
+		grey_boxes_work_out(passage);
+		return false;
+	}
+	return true;
+}
+
+void level_memory_report(level_memory *r)
+{
+	r->city = corridor_meshes;
+	r->city_slave = grey_slave_meshes;
+	r->room = cd_room_meshes;
+	r->city_bytes = (int)(sizeof(corridor_memory) + sizeof(grey_slave_memory));
+	r->room_bytes = (int)sizeof(cd_room_memory);
+}
+
+/*
+ * One face square to the hub's measures, given by two opposite corners (out, across, z): one of
+ * the three is the same at both, and that's which way it lies (a floor, a wall across, a wall
+ * along). Heights over the room's floor. Cut to the view; not at all if it's out of it
+ */
+// Any quad in the room's measures: its four corners (out, across, z over the floor), in order
+static bool cd_room_quad(level_mesh *m, const cd_room *room, const int *o, const int *a, const int *z, jo_color colour, int sort)
+{
+	frustum_point c[4];
+	unsigned crossed;
+
+	for (int k = 0; k < 4; ++k)
+		c[k] = grey_point(city_hub_point(room->side, room->wall, room->middle, o[k], a[k]), room->floor_z + z[k]);
+	crossed = frustum_classify(&level_view, c, 4, FRUSTUM_SCREEN);
+	return crossed != FRUSTUM_OUTSIDE && level_face_add(m, c, 4, crossed, colour, LEVEL_FOG_NONE, sort, false);
+}
+
+static bool cd_room_face(level_mesh *m, const cd_room *room, int out0, int across0, int z0, int out1, int across1, int z1,
+						 jo_color colour, int sort)
+{
+	int o[4], a[4], z[4];
+
+	if (z0 == z1) // flat
+	{
+		o[0] = out0, a[0] = across0, o[1] = out1, a[1] = across0, o[2] = out1, a[2] = across1, o[3] = out0, a[3] = across1;
+		z[0] = z[1] = z[2] = z[3] = z0;
+	}
+	else if (out0 == out1) // upright, along across
+	{
+		o[0] = o[1] = o[2] = o[3] = out0;
+		a[0] = a[1] = across0, a[2] = a[3] = across1;
+		z[0] = z[3] = z0, z[1] = z[2] = z1;
+	}
+	else // upright, along out
+	{
+		a[0] = a[1] = a[2] = a[3] = across0;
+		o[0] = o[1] = out0, o[2] = o[3] = out1;
+		z[0] = z[3] = z0, z[1] = z[2] = z1;
+	}
+	return cd_room_quad(m, room, o, a, z, colour, sort);
+}
+
+/*
+ * A surface's colour by its tube's light, 0 (dark) to TUBE_LIGHT_FULL (lit, 16): each 5-bit channel
+ * dark + (lit - dark) x level / 16. Every lit colour here is at least the dark one in each channel,
+ * so it's all unsigned and / 16 is a plain shift (SHLR2 twice). jo_color_mix does the same with a
+ * signed >> 8, which the SH-2 does with a libgcc routine, a bit at a time (tools/slow_calls.py)
+ */
+static jo_color cd_room_lit(jo_color dark, jo_color lit, unsigned level)
+{
+	const unsigned d = dark, l = lit;
+	const unsigned r = (d & 31) + ((((l & 31) - (d & 31)) * level) >> 4);
+	const unsigned g = ((d >> 5) & 31) + (((((l >> 5) & 31) - ((d >> 5) & 31)) * level) >> 4);
+	const unsigned b = ((d >> 10) & 31) + (((((l >> 10) & 31) - ((d >> 10) & 31)) * level) >> 4);
+
+	return (jo_color)JO_COLOR_SATURN_RGB(r, g, b);
+}
+
+static void cd_panel_add(level_mesh *m, const cd_room *room, const cd_panel *panel, const cd_window *window, bool cursor,
+						 int light); // below
+static void cd_room_sign(level_mesh *m, const cd_room *room, int light);
+static void cd_room_sign_paint(int light);
+static void cd_podium_add(level_mesh *m, const cd_room *room, int light, bool at_it);
+static void cd_podium_paint(int light);
+static void cd_sprite_attribute(jo_3d_polygon_attribute *attribute, int sprite);
+static void cd_window_add(level_mesh *m, const cd_room *room, const cd_window *window);
+static void cd_window_readout_add(level_mesh *m, const cd_room *room, const cd_window *window);
+static bool cd_power_add(level_mesh *m, const cd_room *room, const cd_window *window, int display, int x, int t);
+static void cd_readout_load(void);
+
+void level_cd_room_draw(const cd_room *room, int pad_z, const unsigned char *light, const cd_panel *controls, bool cursor,
+						int button, const cd_window *window, int manual)
+{
+	static unsigned char beat = 0; // the button's pulse
+	const int w = CD_ROOM_OUT_HALF, back = CD_ROOM_HATCH_END, end = CD_ROOM_PANEL_END, split = CD_ROOM_BAY_SPLIT;
+	const int high = room->ceiling_z - room->floor_z, desk = end + CD_ROOM_DESK_DEPTH, pad = CITY_LIFT_PAD;
+	// Each bay's light: the panel's (0) and the hatch's (1), as game/tube_light.h numbers the tubes
+	const int panel = light[TUBE_LIGHT_PANEL], hatch = light[TUBE_LIGHT_HATCH];
+	const jo_color wall0 = cd_room_lit(CD_ROOM_WALL_DARK, CD_ROOM_WALL_LIT, panel);
+	const jo_color wall1 = cd_room_lit(CD_ROOM_WALL_DARK, CD_ROOM_WALL_LIT, hatch);
+	const jo_color floor0 = cd_room_lit(CD_ROOM_FLOOR_DARK, CD_ROOM_FLOOR_LIT, panel);
+	const jo_color floor1 = cd_room_lit(CD_ROOM_FLOOR_DARK, CD_ROOM_FLOOR_LIT, hatch);
+	const jo_color ceiling0 = cd_room_lit(CD_ROOM_CEILING_DARK, CD_ROOM_CEILING_LIT, panel);
+	const jo_color ceiling1 = cd_room_lit(CD_ROOM_CEILING_DARK, CD_ROOM_CEILING_LIT, hatch);
+	const jo_color end_wall = cd_room_lit(CD_ROOM_END_DARK, CD_ROOM_END_LIT, panel);
+	const jo_color desk_top = cd_room_lit(CD_ROOM_DESK_TOP_DARK, CD_ROOM_DESK_TOP_LIT, panel);
+	level_mesh m;
+
+	jo_pos3D_fixed *points;
+	jo_3d_polygon *polygons;
+	jo_3d_polygon_attribute *attributes;
+
+	if (!level_view_on)
+		return; // (paused, the debug camera: Freeze view keeps level_view_on, level_view_begin)
+	// Its own memory up there; the towers' arrays on the ride (cd_room_memory, above)
+	if (cd_room_meshes != JO_NULL)
+	{
+		points = cd_room_meshes->points;
+		polygons = cd_room_meshes->polygons;
+		attributes = cd_room_meshes->attributes;
+	}
+	else if (corridor_meshes != JO_NULL)
+	{
+		points = grey_mesh_points;
+		polygons = grey_mesh_polygons;
+		attributes = grey_mesh_attributes;
+	}
+	else
+		return;
+	level_mesh_begin(&m, points, polygons, attributes, CD_ROOM_POINTS, CD_ROOM_QUADS);
+	// The shell, by its farthest points. The ceiling and the side walls, a piece in each bay; the
+	// hatch's end wall
+	cd_room_face(&m, room, -w, end, high, w, split, high, ceiling0, JO_3D_SORT_MAX);
+	cd_room_face(&m, room, -w, split, high, w, back, high, ceiling1, JO_3D_SORT_MAX);
+	cd_room_face(&m, room, -w, end, 0, -w, split, high, wall0, JO_3D_SORT_MAX);
+	cd_room_face(&m, room, -w, split, 0, -w, back, high, wall1, JO_3D_SORT_MAX);
+	cd_room_face(&m, room, w, end, 0, w, split, high, wall0, JO_3D_SORT_MAX);
+	cd_room_face(&m, room, w, split, 0, w, back, high, wall1, JO_3D_SORT_MAX);
+	cd_room_face(&m, room, -w, back, 0, w, back, high, wall1, JO_3D_SORT_MAX);
+	// The floor, from the desk's front to the hatch's end, round the pad: the panel's bay, then
+	// the hatch's in four pieces, the pad between them
+	cd_room_face(&m, room, -w, desk, 0, w, split, 0, floor0, JO_3D_SORT_MAX);
+	cd_room_face(&m, room, -w, split, 0, w, -pad, 0, floor1, JO_3D_SORT_MAX);
+	cd_room_face(&m, room, -w, pad, 0, w, back, 0, floor1, JO_3D_SORT_MAX);
+	cd_room_face(&m, room, -w, -pad, 0, -pad, pad, 0, floor1, JO_3D_SORT_MAX);
+	cd_room_face(&m, room, pad, -pad, 0, w, pad, 0, floor1, JO_3D_SORT_MAX);
+	/*
+	 * The pad, where the lift has it: in the floor once it's up; under it, rising or sinking, in its
+	 * shaft through the hatch, whose four walls go from the pad up to the floor. (The shaft and the
+	 * pad are inside the shell's box too, seen from above the floor: the convex rule still holds,
+	 * from below the eye's not in the room: foot_cd_room). Lit by the hatch's tube once it's up
+	 */
+	{
+		const int below = pad_z - room->floor_z; // 0 up, negative on its way
+
+		cd_room_face(&m, room, -pad, -pad, below, pad, pad, below,
+					 below < 0 ? CD_ROOM_PAD_DARK : cd_room_lit(CD_ROOM_PAD_DARK, CD_ROOM_PAD_LIT, hatch), JO_3D_SORT_MAX);
+		if (below < 0)
+		{
+			cd_room_face(&m, room, -pad, -pad, below, -pad, pad, 0, CD_ROOM_SHAFT, JO_3D_SORT_MAX);
+			cd_room_face(&m, room, pad, -pad, below, pad, pad, 0, CD_ROOM_SHAFT, JO_3D_SORT_MAX);
+			cd_room_face(&m, room, -pad, -pad, below, pad, -pad, 0, CD_ROOM_SHAFT, JO_3D_SORT_MAX);
+			cd_room_face(&m, room, -pad, pad, below, pad, pad, 0, CD_ROOM_SHAFT, JO_3D_SORT_MAX);
+		}
+	}
+	// The end wall over the desk, round the window: below it, above it, either side; the glass set back
+	cd_room_face(&m, room, -w, end, CD_ROOM_DESK_HEIGHT, w, end, CD_ROOM_WINDOW_BOTTOM, end_wall, JO_3D_SORT_MAX);
+	cd_room_face(&m, room, -w, end, CD_ROOM_WINDOW_TOP, w, end, high, end_wall, JO_3D_SORT_MAX);
+	cd_room_face(&m, room, -w, end, CD_ROOM_WINDOW_BOTTOM, -CD_ROOM_WINDOW_HALF, end, CD_ROOM_WINDOW_TOP, end_wall,
+				 JO_3D_SORT_MAX);
+	cd_room_face(&m, room, CD_ROOM_WINDOW_HALF, end, CD_ROOM_WINDOW_BOTTOM, w, end, CD_ROOM_WINDOW_TOP, end_wall,
+				 JO_3D_SORT_MAX);
+	/*
+	 * The glass, and what's seen through it (game/cd_window.h: the disc, the beam's spot, the
+	 * sectors), each straight after it (JO_3D_SORT_PREVIOUS: in the order they're listed, on the
+	 * glass's depth): one plane, so sorted by their own depths they'd flicker. Only if the glass
+	 * itself is there: else they'd be chained to whatever came before it. The disc's lit behind it
+	 * once the laser's been on
+	 */
+	if (cd_room_face(&m, room, -CD_ROOM_WINDOW_HALF, end - CD_ROOM_WINDOW_DEPTH, CD_ROOM_WINDOW_BOTTOM, CD_ROOM_WINDOW_HALF,
+					 end - CD_ROOM_WINDOW_DEPTH, CD_ROOM_WINDOW_TOP,
+					 window != JO_NULL && window->lit ? CD_ROOM_GLASS_LIT : CD_ROOM_GLASS, JO_3D_SORT_MAX) &&
+		window != JO_NULL)
+		cd_window_add(&m, room, window);
+	// The window's reveal: its four sides, from the wall back to the glass
+	cd_room_face(&m, room, -CD_ROOM_WINDOW_HALF, end - CD_ROOM_WINDOW_DEPTH, CD_ROOM_WINDOW_BOTTOM, CD_ROOM_WINDOW_HALF, end,
+				 CD_ROOM_WINDOW_BOTTOM, desk_top, JO_3D_SORT_MAX);
+	cd_room_face(&m, room, -CD_ROOM_WINDOW_HALF, end - CD_ROOM_WINDOW_DEPTH, CD_ROOM_WINDOW_TOP, CD_ROOM_WINDOW_HALF, end,
+				 CD_ROOM_WINDOW_TOP, ceiling0, JO_3D_SORT_MAX);
+	cd_room_face(&m, room, -CD_ROOM_WINDOW_HALF, end - CD_ROOM_WINDOW_DEPTH, CD_ROOM_WINDOW_BOTTOM, -CD_ROOM_WINDOW_HALF, end,
+				 CD_ROOM_WINDOW_TOP, wall0, JO_3D_SORT_MAX);
+	cd_room_face(&m, room, CD_ROOM_WINDOW_HALF, end - CD_ROOM_WINDOW_DEPTH, CD_ROOM_WINDOW_BOTTOM, CD_ROOM_WINDOW_HALF, end,
+				 CD_ROOM_WINDOW_TOP, wall0, JO_3D_SORT_MAX);
+	// What stands in it, by its nearest points: the desk (its top, its front) ...
+	cd_room_face(&m, room, -w, end, CD_ROOM_DESK_HEIGHT, w, desk, CD_ROOM_DESK_HEIGHT, desk_top, JO_3D_SORT_MIN);
+	cd_room_face(&m, room, -w, desk, 0, w, desk, CD_ROOM_DESK_HEIGHT,
+				 cd_room_lit(CD_ROOM_DESK_FRONT_DARK, CD_ROOM_DESK_FRONT_LIT, panel), JO_3D_SORT_MIN);
+	// ... the post by the pad, its button on top (the way down: "A: down", stood on the pad) ...
+	{
+		const int o0 = CD_ROOM_POST_OUT - CD_ROOM_POST_HALF, o1 = CD_ROOM_POST_OUT + CD_ROOM_POST_HALF;
+		const int a0 = CD_ROOM_POST_ACROSS - CD_ROOM_POST_HALF, a1 = CD_ROOM_POST_ACROSS + CD_ROOM_POST_HALF;
+		const jo_color post = cd_room_lit(CD_ROOM_POST_DARK, CD_ROOM_POST_LIT, hatch);
+
+		cd_room_face(&m, room, o0, a0, 0, o0, a1, CD_ROOM_POST_HEIGHT, post, JO_3D_SORT_MIN);
+		cd_room_face(&m, room, o1, a0, 0, o1, a1, CD_ROOM_POST_HEIGHT, post, JO_3D_SORT_MIN);
+		cd_room_face(&m, room, o0, a0, 0, o1, a0, CD_ROOM_POST_HEIGHT, post, JO_3D_SORT_MIN);
+		cd_room_face(&m, room, o0, a1, 0, o1, a1, CD_ROOM_POST_HEIGHT, post, JO_3D_SORT_MIN);
+		/*
+		 * Its button, the room's only way to say what it does (no prompts: main.c). Lit orange, as
+		 * all that's live in the city. Stood on the pad facing it, it pulses to white and back every
+		 * half second: press it (cd_room_facing_button). Pressed, it flickers every other frame while the city's loaded again, and
+		 * the lift goes once it is (input.c)
+		 */
+		const int pulse = (beat & 31) < 16 ? (beat & 15) : 15 - (beat & 15); // 0 .. 15 and back
+		const jo_color top = button == 2   ? ((beat & 2) ? CD_ROOM_BUTTON_HOT : CD_ROOM_BUTTON_DIM)
+							 : button == 1 ? cd_room_lit(CD_ROOM_BUTTON, CD_ROOM_BUTTON_HOT, (unsigned)pulse)
+										   : CD_ROOM_BUTTON;
+
+		beat++;
+		cd_room_face(&m, room, o0, a0, CD_ROOM_POST_HEIGHT, o1, a1, CD_ROOM_POST_HEIGHT, top, JO_3D_SORT_MIN);
+		/*
+		 * ... the manual's clipboard on the floor (game/cd_manual.h), unless you're holding it: its
+		 * board, the card on it, the clip at its far end from the pad (its near end's under the
+		 * view's foot once it's in reach: the clip there was never seen pulse, cd_manual.steps). The card and clip are chained
+		 * to the board (JO_3D_SORT_PREVIOUS: drawn straight after it), as the window's are to the
+		 * glass: sorted by their own nearest points the board, bigger, came nearer and covered them.
+		 * The clip says it can be taken as the post's button says it can be pressed: the city's
+		 * orange, pulsing to white while it's in your reach (the same pulse: no prompts)
+		 */
+		if (manual > 0)
+		{
+			const int mo = CD_ROOM_MANUAL_OUT, ma = CD_ROOM_MANUAL_ACROSS;
+
+			if (cd_room_face(&m, room, mo - 14, ma - 18, 1, mo + 14, ma + 18, 1,
+							 cd_room_lit(CD_ROOM_MANUAL_BOARD_DARK, CD_ROOM_MANUAL_BOARD_LIT, hatch), JO_3D_SORT_MIN))
+			{
+				cd_room_face(&m, room, mo - 11, ma - 12, 2, mo + 11, ma + 15, 2,
+							 cd_room_lit(CD_ROOM_MANUAL_CARD_DARK, CD_ROOM_MANUAL_CARD_LIT, hatch), JO_3D_SORT_PREVIOUS);
+				cd_room_face(&m, room, mo - 7, ma - 16, 3, mo + 7, ma - 11, 3,
+							 manual == 2 ? cd_room_lit(CD_ROOM_BUTTON, CD_ROOM_BUTTON_HOT, (unsigned)pulse) : CD_ROOM_BUTTON,
+							 JO_3D_SORT_PREVIOUS);
+			}
+		}
+	}
+	// ... the podium you work the panel from (game/podium.h) ...
+	cd_podium_add(&m, room, panel, cursor);
+	// ... and the tubes, hung under the ceiling: from below you see the underside and a long side.
+	// Their own light: grey glass off, white as they strike
+	for (int i = 0; i < TUBE_LIGHT_TUBES; ++i)
+	{
+		const int a0 = cd_room_tube_across[i] - CD_ROOM_TUBE_WIDTH, a1 = cd_room_tube_across[i] + CD_ROOM_TUBE_WIDTH;
+		const int under = high - CD_ROOM_TUBE_DROP, over = under + CD_ROOM_TUBE_THICK;
+		const jo_color side = cd_room_lit(CD_ROOM_TUBE_OFF, CD_ROOM_TUBE_SIDE_ON, light[i]);
+
+		cd_room_face(&m, room, -CD_ROOM_TUBE_HALF, a0, under, CD_ROOM_TUBE_HALF, a1, under,
+					 cd_room_lit(CD_ROOM_TUBE_OFF, CD_ROOM_TUBE_ON, light[i]), JO_3D_SORT_MIN);
+		cd_room_face(&m, room, -CD_ROOM_TUBE_HALF, a0, under, CD_ROOM_TUBE_HALF, a0, over, side, JO_3D_SORT_MIN);
+		cd_room_face(&m, room, -CD_ROOM_TUBE_HALF, a1, under, CD_ROOM_TUBE_HALF, a1, over, side, JO_3D_SORT_MIN);
+	}
+	// ... the room's name, big on its side walls (cd_room_sign) ...
+	cd_room_sign(&m, room, panel);
+	// ... and the panel's controls, on the end wall and the desk (game/cd_panel.h)
+	if (controls != JO_NULL)
+		cd_panel_add(&m, room, controls, window, cursor, panel);
+	// ... and the drive's readout over the window
+	if (window != JO_NULL)
+		cd_window_readout_add(&m, room, window);
+	if (m.quad_count == 0)
+		return;
+	cd_room_mesh.data.points = points;
+	cd_room_mesh.data.polygons = polygons;
+	cd_room_mesh.data.attributes = attributes;
+	cd_room_mesh.data.point_count = (unsigned short)m.point_count;
+	cd_room_mesh.data.polygon_count = (unsigned short)m.quad_count;
+	jo_3d_mesh_draw(&cd_room_mesh);
+}
+
+/*
+ * The CD block room's control panel (game/cd_panel.h): each control a plate standing a little proud
+ * of the end wall or the desk (never on it: one depth for two faces flickers), and what moves on it
+ * (a needle, a lever, a knob, a gauge) a little prouder again, chained to its plate
+ * (JO_3D_SORT_PREVIOUS: drawn straight after it, whatever the sort makes of its own depth). A part
+ * whose plate is out of view isn't drawn either. Lit by the panel's tube like the room (its plates
+ * dark till it's on); lamps, a pushed button's flash and the cursor give off their own light.
+ *
+ * Positions are cd_panel's: `out` across the wall, and up the wall or deep into the desk from it.
+ * Each frame the cursor's frame pulses (orange to white), so it reads as live
+ */
+#define CD_PANEL_PROUD 3	// a plate in front of the wall (or over the desk)
+#define CD_PANEL_PART 5		// what's on it
+#define CD_PANEL_FRAME 7	// the cursor's frame, in front of them all
+#define CD_PANEL_FRAME_GAP 4	// round the plate
+#define CD_PANEL_FRAME_WIDTH 3
+// The plates are dark glass on the lit wall (the first film's navy on navy didn't read)
+#define CD_PANEL_PLATE_DARK JO_COLOR_RGB(6, 6, 14)
+#define CD_PANEL_PLATE_LIT JO_COLOR_RGB(18, 20, 38)
+#define CD_PANEL_BUTTON_DARK JO_COLOR_RGB(18, 20, 44)
+#define CD_PANEL_BUTTON_LIT JO_COLOR_RGB(100, 112, 170)
+#define CD_PANEL_FLASH JO_COLOR_RGB(255, 140, 40)		// a press: the city's orange
+// Unlit lamps and the needles follow the panel's tube (cd_room_lit), as the plates: in the dark
+// before it strikes they were the brightest things in the room. A lit lamp, a flash and the cursor
+// give off their own light
+#define CD_PANEL_LAMP_DARK JO_COLOR_RGB(4, 8, 14)
+#define CD_PANEL_LAMP_OFF JO_COLOR_RGB(24, 44, 64)
+#define CD_PANEL_NEEDLE_DARK JO_COLOR_RGB(30, 24, 16)
+#define CD_PANEL_LAMP_ON JO_COLOR_RGB(110, 230, 255)	// cyan: a lit lamp
+#define CD_PANEL_NEEDLE JO_COLOR_RGB(255, 200, 120)		// warm white: needles and knobs
+#define CD_PANEL_SWITCH_ON JO_COLOR_RGB(90, 255, 130)	// a switch's lamp, on
+#define CD_PANEL_GAUGE JO_COLOR_RGB(110, 230, 255)
+#define CD_PANEL_CURSOR_A JO_COLOR_RGB(255, 120, 24)
+#define CD_PANEL_CURSOR_B JO_COLOR_RGB(255, 250, 230)
+
+/*
+ * A rectangle on a control's surface, from (x0, t0) to (x1, t1): x across as you face the panel (the
+ * room's out is -x: cd_panel.h), and up the wall or deep into the desk. `proud`: how far in front
+ * of the wall, or over the desk's top
+ */
+static bool cd_panel_rect(level_mesh *m, const cd_room *room, int surface, int x0, int t0, int x1, int t1, int proud,
+						  jo_color colour, int sort)
+{
+	const int o0 = -x1, o1 = -x0;
+
+	if (surface == CD_PANEL_WALL)
+		return cd_room_face(m, room, o0, CD_ROOM_PANEL_END + proud, t0, o1, CD_ROOM_PANEL_END + proud, t1, colour, sort);
+	return cd_room_face(m, room, o0, CD_ROOM_PANEL_END + t0, CD_ROOM_DESK_HEIGHT + proud, o1, CD_ROOM_PANEL_END + t1,
+						CD_ROOM_DESK_HEIGHT + proud, colour, sort);
+}
+
+/*
+ * A needle: a thin quad from (o, t) `length` long at angle (0: straight up the wall, or straight
+ * away from you into the desk; clockwise as you look at it), 3 wide. jo's sine table, x65536 cut
+ * to x256 by shifts
+ */
+static void cd_panel_needle(level_mesh *m, const cd_room *room, int surface, int o, int t, int length, int angle,
+							jo_color colour)
+{
+	// (ASR: a signed >> by a constant is otherwise libgcc's routine, a bit at a time: fastmath.h)
+	const int s = ASR(jo_sin_angle((jo_angle)angle), 8), c = ASR(jo_cos_angle((jo_angle)angle), 8); // x256
+	const int tip_o = o + ASR(length * s, 8), tip_t = t + ASR(length * c, 8);
+	const int side_o = ASR(2 * c, 8), side_t = -ASR(2 * s, 8); // half its width, across it
+	int qo[4], qa[4], qz[4];
+	// The four corners in (out, along): the desk's "along" runs into it (deep goes the other way)
+	const int ends_o[4] = {o - side_o, tip_o - side_o, tip_o + side_o, o + side_o};
+	const int ends_t[4] = {t - side_t, tip_t - side_t, tip_t + side_t, t + side_t};
+
+	for (int k = 0; k < 4; ++k)
+	{
+		qo[k] = -ends_o[k]; // (x to the room's out: cd_panel.h)
+		if (surface == CD_PANEL_WALL)
+		{
+			qa[k] = CD_ROOM_PANEL_END + CD_PANEL_PART;
+			qz[k] = ends_t[k];
+		}
+		else
+		{
+			qa[k] = CD_ROOM_PANEL_END + (2 * t - ends_t[k]); // up the screen is into the desk: deep less
+			qz[k] = CD_ROOM_DESK_HEIGHT + CD_PANEL_PART;
+		}
+	}
+	cd_room_quad(m, room, qo, qa, qz, colour, JO_3D_SORT_PREVIOUS);
+}
+
+/*
+ * A dial's needle angle for its value (x16): its range over 270 degrees (-135 to 135), worked out
+ * once a control (the one division, at the first frame); the jog a sixteenth of a turn a notch,
+ * round and round (it has no ends you'd see); a meter's its range over 120 degrees
+ */
+static int cd_panel_angle(const cd_panel_control *c, int index, int needle)
+{
+	static int per_x16[CD_PANEL_CONTROLS]; // angle per x16 of value, x256; 0: not worked out yet
+	const int middle = (c->min + c->max) * 8;	// x16
+
+	if (index == CD_PANEL_JOG)
+		return needle << 8; // 4096 (a sixteenth of a turn) a notch: 256 an x16
+	if (per_x16[index] == 0)
+		per_x16[index] = (c->kind == CD_PANEL_METER ? 0x5555 : 0xC000) * 256 / ((c->max - c->min) * 16);
+	return ASR((needle - middle) * per_x16[index], 8);
+}
+
+/*
+ * The panel's labels (tools/make_labels.py): its names printed on it, as a real desk has them. Part
+ * of the room, not text over the screen (docs/CD_BLOCK.md, "No prompts"). Short words on the wall
+ * (LASER, FOCUS, PARITY, SLED, TRK ...), each zone's first minute along the sled, and signs on the
+ * power buttons and the lock: at the panel a world unit's about 0.6 of a pixel, so a letter needs
+ * 2 units a texel to be read at all, and words don't fit on a 28-unit button.
+ *
+ * Each label's a sprite of its own, cut from one picture (jo_sprite_add_tga_tileset: one file read).
+ * VDP1 ignores a textured quad's colour, so the tube's light can't colour them as it does the
+ * plates (cd_room_lit): they're dimmed by a Gouraud table instead, the fog's (object_fog_quad),
+ * the same darkening at all four corners. Under a quarter of the tube's light they aren't drawn.
+ */
+#define CD_PANEL_LABEL_PROUD 1 // printed on the wall: just in front of it (never on it: one depth for two faces flickers)
+#define CD_PANEL_SIGN_PROUD 4  // on a button's face: over the plate (3), under its moving parts (5)
+#define CD_PANEL_LABEL_DEAD 11 // a dead button's sign darkened at least this much (of the fog's 15), as its face goes dark
+#define CD_PANEL_LABEL_LIGHT 4 // the tube's light (of 16) under which they aren't drawn at all
+static jo_3d_polygon_attribute cd_panel_label_attributes[CD_PANEL_LABELS];
+static bool cd_panel_labels_loaded = false;
+
+static void cd_panel_labels_load(void)
+{
+	static const jo_tile tiles[CD_PANEL_LABELS] = CD_PANEL_LABEL_TILES;
+	jo_3d_mesh setter; // jo's texture setter works on a mesh: pointed at one attribute at a time
+	// Magenta's see-through, as the skyline's
+	const int id = jo_sprite_add_tga_tileset(JO_ROOT_DIR, "LABELS.TGA", JO_COLOR_RGB(255, 0, 255), tiles, CD_PANEL_LABELS);
+
+	if (id < 0)
+		return; // (no labels: the panel's drawn without them)
+	setter.data.polygon_count = 1;
+	for (int k = 0; k < CD_PANEL_LABELS; ++k)
+	{
+		setter.data.attributes = &cd_panel_label_attributes[k];
+		// As the glass's: jo_3d_create_plane's defaults, so jo's setter behaves the same. No high
+		// speed shrink: it skips every other texel, and a letter's strokes are one texel wide
+		JO_ZERO(cd_panel_label_attributes[k].sort);
+		JO_ZERO(cd_panel_label_attributes[k].draw_mode);
+		JO_ZERO(cd_panel_label_attributes[k].gouraud_table);
+		cd_panel_label_attributes[k].plane = JO_3D_DUAL_PLANE;
+		jo_3d_set_mesh_polygon_texture(&setter, id + k, 0); // (the tiles' sprites are numbered in a row)
+	}
+	cd_panel_labels_loaded = true;
+	cd_readout_load(); // and the readout's picture over the window
+}
+
+/*
+ * A label centred on (x, t) on the wall: x across as you face it, t up. Its sprite's top-left
+ * first, then clockwise as you see it: VDP1 puts the texture's top-left on the first corner, its
+ * top-right on the second. (cd_room_face lists an upright face from its bottom right: the text
+ * would come out on its side.) `dark`: the fog's darkening, 0 (none) to 15. `sort`: JO_3D_SORT_MIN
+ * on the wall, JO_3D_SORT_PREVIOUS on a button (drawn straight after its face)
+ */
+static void cd_panel_label(level_mesh *m, const cd_room *room, int label, int x, int t, int proud, int dark, int sort)
+{
+	static const jo_tile tiles[CD_PANEL_LABELS] = CD_PANEL_LABEL_TILES;
+	// Its size: the tile's texels, 2 units each. The letters fill its top 7 rows, the 8th is clear,
+	// so the letters' middle is a texel over the tile's: (8 / 2 + 1 / 2) texels up from its foot
+	const int half_w = tiles[label].width * CD_PANEL_LABEL_UNITS / 2;
+	const int t0 = t - (CD_PANEL_LABEL_ROWS + 1) * CD_PANEL_LABEL_UNITS / 2, t1 = t0 + CD_PANEL_LABEL_ROWS * CD_PANEL_LABEL_UNITS;
+	const int across[4] = {x - half_w, x + half_w, x + half_w, x - half_w}; // TL, TR, BR, BL
+	const int up[4] = {t1, t1, t0, t0};
+	frustum_point c[4];
+	unsigned crossed;
+
+	if (!cd_panel_labels_loaded)
+		return;
+	for (int k = 0; k < 4; ++k)
+		c[k] = grey_point(city_hub_point(room->side, room->wall, room->middle, -across[k], CD_ROOM_PANEL_END + proud),
+						  room->floor_z + up[k]); // (x to the room's out: cd_panel.h)
+	/*
+	 * Whole, or not at all. A cut quad VDP1 fills with the whole texture (the letters squeezed into
+	 * what's left), and one cut into more than 4 corners level_face_textured draws in a flat colour:
+	 * a solid block where the label was. A label's small: at the screen's edge it's just not drawn
+	 */
+	crossed = frustum_classify(&level_view, c, 4, FRUSTUM_SCREEN);
+	if (crossed != 0)
+		return;
+	if (!level_face_textured(m, c, 4, 0, CD_PANEL_PLATE_DARK, LEVEL_FOG_NONE, sort, false, &cd_panel_label_attributes[label]))
+		return;
+	// Dimmed with the tube: the same darkening at all four corners (no Gouraud at all when none)
+	if (object_fog_enabled)
+		object_fog_set_quad(&m->attributes[m->quad_count - 1], dark, dark, dark, dark);
+}
+
+// Which sign a power button or the lock carries; -1 none (game/cd_panel.h's controls)
+static int cd_panel_sign(int control)
+{
+	switch (control)
+	{
+	case CD_PANEL_C1_CHARGE:
+	case CD_PANEL_C2_CHARGE:
+		return CD_PANEL_LABEL_CHARGE;
+	case CD_PANEL_C1_DUMP:
+	case CD_PANEL_C2_DUMP:
+		return CD_PANEL_LABEL_DUMP;
+	case CD_PANEL_POUR_1_TO_2:
+		return CD_PANEL_LABEL_POUR_DOWN; // C1's meter is over C2's: down into it
+	case CD_PANEL_POUR_2_TO_1:
+		return CD_PANEL_LABEL_POUR_UP;
+	case CD_PANEL_FOCUS_LOCK:
+		return CD_PANEL_LABEL_LOCK;
+	default:
+		return -1;
+	}
+}
+
+/*
+ * The words on the wall, placed by the controls they name (cd_panel.c's positions), each by its
+ * letters' middle: over a group, beside a meter, under a row, or along the sled's notches
+ */
+static void cd_panel_wall_labels(level_mesh *m, const cd_room *room, const cd_panel_control *controls, int dark)
+{
+	const int p = CD_PANEL_LABEL_PROUD, s = JO_3D_SORT_MIN;
+	const cd_panel_control *c1 = &controls[CD_PANEL_C1_METER], *c2 = &controls[CD_PANEL_C2_METER];
+	const cd_panel_control *focus = &controls[CD_PANEL_FOCUS_DIAL], *sled = &controls[CD_PANEL_SLED];
+	const cd_panel_control *corner = &controls[CD_PANEL_PARITY + 15]; // the grid's bottom right
+	const cd_panel_control *bit = &controls[CD_PANEL_BIT];
+	// Under the seek row's dials: the letters (14 units) up to the dials' foot. Not lower: at a
+	// unit or two over the desk's top, the desk's edge cut their last row
+	const int seek_under = sled->at - 21;
+
+	// Over the power column and the focus column: their group's name, over its top plate (the
+	// laser's display, over C1's), clear of the cursor's frame round the focus dial (7 out from it)
+	cd_panel_label(m, room, CD_PANEL_LABEL_LASER, c1->x, c1->at + CD_POWER_LASER_RISE + c1->half_at + 10, p, dark, s);
+	cd_panel_label(m, room, CD_PANEL_LABEL_FOCUS, focus->x, focus->at + focus->half_at + 15, p, dark, s);
+	// The capacitors' numbers, left of their meters: the button rows under them go in the same order.
+	// Clear of the display (15: at 11 the 2 sat against "11/11" and read as "211/11")
+	cd_panel_label(m, room, CD_PANEL_LABEL_ONE, c1->x - c1->half_x - 15, c1->at, p, dark, s);
+	cd_panel_label(m, room, CD_PANEL_LABEL_TWO, c2->x - c2->half_x - 15, c2->at, p, dark, s);
+	// Under the parity grid, across its middle
+	cd_panel_label(m, room, CD_PANEL_LABEL_PARITY, corner->x - 27, corner->at - corner->half_at - 8, p, dark, s);
+	// The sled: its name left of it, and each zone's first minute by its notch, the even zones' over
+	// it (up to the window's foot) and the odd ones' under it (side by side, the numbers would
+	// touch: 16 units a zone)
+	// (each row's letters 14 high, clear of the knob, which stands 2 over and under the track; the
+	// even row's top at the window's foot. A unit nearer and the plate hid their last row)
+	cd_panel_label(m, room, CD_PANEL_LABEL_SLED, sled->x - sled->half_x - 26, sled->at, p, dark, s);
+	cd_panel_label(m, room, CD_PANEL_LABEL_ZONES_EVEN, sled->x, sled->at + sled->half_at + 9, p, dark, s);
+	cd_panel_label(m, room, CD_PANEL_LABEL_ZONES_ODD, sled->x, sled->at - sled->half_at - 10, p, dark, s);
+	// The dials' names under them; bit's over its switch (shorter: room up to the window's foot)
+	cd_panel_label(m, room, CD_PANEL_LABEL_TRACK, controls[CD_PANEL_JOG].x, seek_under, p, dark, s);
+	cd_panel_label(m, room, CD_PANEL_LABEL_SPIN, controls[CD_PANEL_SPINDLE].x, seek_under, p, dark, s);
+	cd_panel_label(m, room, CD_PANEL_LABEL_BIT, bit->x, bit->at + bit->half_at + 8, p, dark, s);
+}
+
+/*
+ * The room's name, painted big on its side walls: "CD" on the left wall, "ROM" on the right, as you
+ * face the panel (the user, 2026-11-26: "Its not clear to the user that they are dealing with the
+ * CD ROM ... write CD on the left side of the wall in big letters and ROM on the other side"; then:
+ * "on the left wall and the right wall of the room split, not on the front wall"). A sign in the
+ * room, as the city's are, not a caption.
+ *
+ * Block letters, bold geometry: each word a tiny texture, a texel a cell of its letters (5 high,
+ * 3 wide, D 4, M 5, a cell apart), stretched over one quad. VDP1 stretches without smoothing:
+ * crisp blocks. Two quads for the two words. (A flat quad a stroke, 21 of them, cost the master
+ * CPU more than their pixels: each face is placed and cut on its own. Looking up at a bare corner
+ * went from 86% of a frame to 100%, peaks 121%, frames late: cd_room_lights.steps.) Rows from the
+ * top:
+ *
+ *    C       D        R       O       M
+ *   ###     ###.     ##.     ###     #...#
+ *   #..     #..#     #.#     #.#     ##.##
+ *   #..     #..#     ##.     #.#     #.#.#
+ *   #..     #..#     #.#     #.#     #...#
+ *   ###     ###.     #.#     ###     #...#
+ *
+ * Seen from above, the panel at the bottom (across runs down the page to it, out to the left):
+ *
+ *            hatch's end
+ *        +------------------+
+ *        |       pad        |
+ *        |                  |   bay split (-220)
+ *      C |                  | R        each word centred at CD_ROOM_SIGN_MIDDLE across,
+ *      D |                  | O        the panel's bay: lit by its tube
+ *        |                  | M
+ *        |      panel       |
+ *        +------------------+
+ *
+ * Cells 26 along and 28 up (taller than wide: block capitals), from 70 to 210 up: square on from
+ * the room's middle, the screen shows ~150 above the eye (first at 110 to 270, their tops were
+ * cut there: cd_sign.steps). "CD" 208 long, "ROM" 338. Read left to right facing its wall, a word runs towards the
+ * panel on the left wall and towards the hatch on the right one (facing +out, your right hand is
+ * -across). From the pad both are in view at once, ahead either side; walking up, they slide out
+ * of the sides of the screen.
+ *
+ * Painted, so lit by the panel's tube as its bay is (dark till it strikes), in the labels' ink:
+ * the textures' ink set again when the tube's light changes (as it strikes; never after)
+ */
+#define CD_ROOM_SIGN_ALONG 26
+#define CD_ROOM_SIGN_UP 28
+#define CD_ROOM_SIGN_FOOT 70
+#define CD_ROOM_SIGN_MIDDLE (-430) // across: the middle of the panel's bay (-650 .. -220)
+#define CD_ROOM_SIGN_DARK JO_COLOR_RGB(14, 16, 40)
+#define CD_ROOM_SIGN_LIT JO_COLOR_RGB(200, 214, 236)
+/*
+ * Each word's texture in pieces of 8 texels, a quad each: "CD" one, "ROM" two ("RO", then "M" and 3
+ * clear). A textured quad can only be drawn whole (VDP1 stretches its whole texture over what's
+ * left of a cut one), and "ROM" whole was 416 long: turning by it, the end nearest you left the
+ * guard band (or went behind you) while the rest was still on the screen, and the whole word went
+ * (the user, 2026-11-28: "'ROM' text pops in and out of view when turning"). In pieces of 208, it
+ * went less often, and still did ("The CD ROM text does still clip, surely its possible to make it
+ * not so?"). So a piece that can't be drawn whole is drawn as its strokes instead: each run of ink
+ * in its rows a flat quad of the same ink, and a flat quad is cut at the screen's edges as the
+ * walls are. Seen whole, one textured quad (cheap); at the edge of the view, up to 10 flat ones
+ * for that piece, never gone
+ */
+#define CD_ROOM_SIGN_TEXELS 8	  // a piece's texture: 8 texels, VDP1's multiple of 8
+#define CD_ROOM_SIGN_PIECES 3	  // CD_ROOM_SIGN_RECTS
+static const char *const cd_room_sign_rows[CD_ROOM_SIGN_PIECES][5] = {
+	// "CD": 8 cells (the D 4 wide: 3, its corners cut, read as an O from afar: cd_glow.steps)
+	{"###.###.", "#...#..#", "#...#..#", "#...#..#", "###.###."},
+	// "ROM"'s first 8 cells, "RO" and the gap after it
+	{"##..###.", "#.#.#.#.", "##..#.#.", "#.#.#.#.", "#.#.###."},
+	// then its M: 5 cells, and 3 clear to make the texture's 8 (past the word's end: see-through)
+	{"#...#...", "##.##...", "#.#.#...", "#...#...", "#...#..."},
+};
+static const unsigned char cd_room_sign_word[CD_ROOM_SIGN_PIECES] = {0, 1, 1};	   // the word it's in: 0 "CD", 1 "ROM"
+static const unsigned char cd_room_sign_first[CD_ROOM_SIGN_PIECES] = {0, 0, 8};	   // its first cell in its word
+static const unsigned char cd_room_sign_letters[2] = {8, 13}; // the cells each word fills (to centre it)
+
+// Whether cells x .. e - 1 of a row are a whole run of ink: all '#', and neither neighbour is
+static bool cd_room_sign_run(const char *row, int x, int e)
+{
+	for (int i = x; i < e; ++i)
+		if (row[i] != '#')
+			return false;
+	return (x == 0 || row[x - 1] != '#') && (e == CD_ROOM_SIGN_TEXELS || row[e] != '#');
+}
+
+/*
+ * A piece as its strokes, in flat quads (cd_room_sign: where its textured quad can't be drawn
+ * whole). Each run of '#' in a row is a stroke, carried down while the rows under it have the same
+ * run: the C's back is one quad, not three. `start` and `reads`: where along the wall its first
+ * cell is and which way it reads, `out` its wall
+ */
+static void cd_room_sign_strokes(level_mesh *m, const cd_room *room, int piece, int out, int start, int reads, jo_color ink)
+{
+	const char *const *rows = cd_room_sign_rows[piece];
+
+	for (int y = 0; y < 5; ++y)
+		for (int x = 0; x < CD_ROOM_SIGN_TEXELS; ++x)
+		{
+			int e = x, y1 = y + 1;
+
+			if (rows[y][x] != '#' || (x > 0 && rows[y][x - 1] == '#'))
+				continue; // not where a run starts
+			while (e < CD_ROOM_SIGN_TEXELS && rows[y][e] == '#')
+				++e;
+			if (y > 0 && cd_room_sign_run(rows[y - 1], x, e))
+				continue; // the row above's: drawn with it
+			while (y1 < 5 && cd_room_sign_run(rows[y1], x, e))
+				++y1;
+			// Cells x .. e - 1 along, rows y .. y1 - 1 down from the top (row 0 is the top: 5 rows of
+			// CD_ROOM_SIGN_UP from the foot)
+			cd_room_face(m, room, out, start + reads * x * CD_ROOM_SIGN_ALONG, CD_ROOM_SIGN_FOOT + (5 - y1) * CD_ROOM_SIGN_UP,
+						 out, start + reads * e * CD_ROOM_SIGN_ALONG, CD_ROOM_SIGN_FOOT + (5 - y) * CD_ROOM_SIGN_UP, ink,
+						 JO_3D_SORT_MIN);
+		}
+}
+/*
+ * Which wall each word's on: its `out`, a plate's step in from the wall (CD_PANEL_PROUD, as the
+ * panel's plates are: never laid on the wall itself), and which way across it reads: -1 towards the
+ * panel, +1 towards the hatch. The left wall as you face the panel is +out (x left is +out:
+ * cd_panel.h)
+ */
+static const short cd_room_sign_out[2] = {CD_ROOM_OUT_HALF - 3, -(CD_ROOM_OUT_HALF - 3)};
+static const signed char cd_room_sign_reads[2] = {-1, 1};
+static int cd_room_sign_sprite[CD_ROOM_SIGN_PIECES] = {-1, -1, -1};
+static jo_3d_polygon_attribute cd_room_sign_attribute[CD_ROOM_SIGN_PIECES];
+static int cd_room_sign_shown = -1; // the light its ink's for
+
+// The pieces' textures, with the ink for the panel's tube's light (at start-up, blank: -1)
+static void cd_room_sign_paint(int light)
+{
+	jo_color px[CD_ROOM_SIGN_TEXELS * 5];
+	const jo_color ink = light < 0 ? CD_ROOM_SIGN_DARK : cd_room_lit(CD_ROOM_SIGN_DARK, CD_ROOM_SIGN_LIT, (unsigned)light);
+
+	for (int w = 0; w < CD_ROOM_SIGN_PIECES; ++w)
+	{
+		jo_img img;
+
+		for (int y = 0; y < 5; ++y)
+			for (int x = 0; x < CD_ROOM_SIGN_TEXELS; ++x)
+				px[y * CD_ROOM_SIGN_TEXELS + x] = cd_room_sign_rows[w][y][x] == '#' ? ink : JO_COLOR_Transparent;
+		img.width = CD_ROOM_SIGN_TEXELS;
+		img.height = 5;
+		img.data = px;
+		if (cd_room_sign_sprite[w] < 0)
+		{
+			cd_room_sign_sprite[w] = jo_sprite_add(&img);
+			if (cd_room_sign_sprite[w] >= 0)
+				cd_sprite_attribute(&cd_room_sign_attribute[w], cd_room_sign_sprite[w]);
+		}
+		else
+			jo_sprite_replace(&img, cd_room_sign_sprite[w]);
+	}
+	cd_room_sign_shown = light;
+}
+
+static void cd_room_sign(level_mesh *m, const cd_room *room, int light)
+{
+	for (int w = 0; w < CD_ROOM_SIGN_PIECES; ++w)
+		if (cd_room_sign_sprite[w] < 0)
+			return;
+	if (light != cd_room_sign_shown)
+		cd_room_sign_paint(light);
+	for (int w = 0; w < CD_ROOM_SIGN_PIECES; ++w)
+	{
+		unsigned crossed;
+		const int word = cd_room_sign_word[w], reads = cd_room_sign_reads[word];
+		// The word's first cell, so its letters (not its texture's clear end) sit round the middle,
+		// then this piece's along from it
+		const int start = CD_ROOM_SIGN_MIDDLE - reads * (cd_room_sign_letters[word] * CD_ROOM_SIGN_ALONG / 2) +
+						  reads * cd_room_sign_first[w] * CD_ROOM_SIGN_ALONG;
+		const int finish = start + reads * CD_ROOM_SIGN_TEXELS * CD_ROOM_SIGN_ALONG; // (constants: no division at run time)
+		const int t0 = CD_ROOM_SIGN_FOOT, t1 = CD_ROOM_SIGN_FOOT + 5 * CD_ROOM_SIGN_UP;
+		const int along[4] = {start, finish, finish, start}, up[4] = {t1, t1, t0, t0}; // TL, TR, BR, BL
+		frustum_point c[4];
+
+		for (int k = 0; k < 4; ++k)
+			c[k] = grey_point(city_hub_point(room->side, room->wall, room->middle, cd_room_sign_out[word], along[k]),
+							  room->floor_z + up[k]);
+		/*
+		 * Whole, textured, if all of it's within the guard band, ~3 screens wide (VDP1 clips it at the
+		 * screen's edge itself: the readout's way). From the room's middle, square on, a piece's well
+		 * inside it. Partly out of it (turning by it, walking along its wall): its strokes, flat, cut
+		 * to the screen. Off the screen (beside or behind you, at the panel): nothing, tested first,
+		 * so no strokes are built only to be thrown away
+		 */
+		if (frustum_classify(&level_view, c, 4, FRUSTUM_SCREEN) == FRUSTUM_OUTSIDE)
+			continue;
+		crossed = frustum_classify(&level_view, c, 4, FRUSTUM_GUARD);
+		if (crossed == 0)
+			level_face_textured(m, c, 4, 0, CD_ROOM_SIGN_LIT, LEVEL_FOG_NONE, JO_3D_SORT_MIN, false, &cd_room_sign_attribute[w]);
+		else
+			cd_room_sign_strokes(m, room, w, cd_room_sign_out[word], start, reads,
+								 light < 0 ? CD_ROOM_SIGN_DARK : cd_room_lit(CD_ROOM_SIGN_DARK, CD_ROOM_SIGN_LIT, (unsigned)light));
+	}
+}
+
+/*
+ * The podium (game/podium.h): where you stand to work the panel, your hands on its top. The user,
+ * 2026-11-28: "Could a podium be present at the control panel, with an interface - as the players
+ * arms cannot extend to the actual control panel". A post, and a top reaching back over it towards
+ * you, at chest height. The top's the interface: one textured quad, the desk's colours, a cross of
+ * four keys under your left hand (the d-pad's: the cursor) and two buttons under your right (A in the
+ * city's orange, what's live; B a dim red, step back), a cyan rim. Lit by the panel's tube as the
+ * desk is: its texture painted again when that light changes (as the sign's: while the tube strikes)
+ */
+#define CD_PODIUM_TEXELS_X 32 // its top's texture: 32 units across, 28 deep
+#define CD_PODIUM_TEXELS_Y 24
+#define CD_PODIUM_RIM_DARK JO_COLOR_RGB(10, 30, 40)
+#define CD_PODIUM_RIM_LIT JO_COLOR_RGB(60, 200, 230)
+static int cd_podium_sprite = -1;
+static jo_3d_polygon_attribute cd_podium_attribute;
+static int cd_podium_shown = -2; // the light its texture's for
+
+static void cd_podium_paint(int light)
+{
+	static jo_color px[CD_PODIUM_TEXELS_X * CD_PODIUM_TEXELS_Y]; // (1.5 KB: static, not on the stack)
+	const unsigned lit = light < 0 ? 0 : (unsigned)light;
+	const jo_color plate = cd_room_lit(CD_ROOM_DESK_TOP_DARK, CD_ROOM_DESK_TOP_LIT, lit);
+	const jo_color key = cd_room_lit(CD_ROOM_DESK_FRONT_DARK, CD_ROOM_DESK_FRONT_LIT, lit);
+	const jo_color rim = cd_room_lit(CD_PODIUM_RIM_DARK, CD_PODIUM_RIM_LIT, lit);
+	jo_img img;
+
+	for (int y = 0; y < CD_PODIUM_TEXELS_Y; ++y)
+		for (int x = 0; x < CD_PODIUM_TEXELS_X; ++x)
+		{
+			// (row 0 is the far edge. A texel's a unit across: the hands 6 either side of the middle,
+			// x 10 and 22; the fingers' tips ~10 in from the near edge: row ~15. Left is x 0)
+			const int kx = x - 10, ky = y - 15, ax = x - 22, ay = y - 16, bx = x - 27, by = y - 12;
+			jo_color c = plate;
+
+			if (x == 0 || y == 0 || x == CD_PODIUM_TEXELS_X - 1 || y == CD_PODIUM_TEXELS_Y - 1)
+				c = rim;
+			else if ((kx >= -1 && kx <= 1 && ky >= -4 && ky <= 4) || (ky >= -1 && ky <= 1 && kx >= -4 && kx <= 4))
+				c = key; // the cross of keys
+			else if (ax * ax + ay * ay <= 5)
+				c = CD_ROOM_BUTTON; // A: its own light
+			else if (bx * bx + by * by <= 3)
+				c = JO_COLOR_RGB(130, 26, 30); // B
+			px[y * CD_PODIUM_TEXELS_X + x] = c;
+		}
+	img.width = CD_PODIUM_TEXELS_X;
+	img.height = CD_PODIUM_TEXELS_Y;
+	img.data = px;
+	if (cd_podium_sprite < 0)
+	{
+		cd_podium_sprite = jo_sprite_add(&img);
+		if (cd_podium_sprite >= 0)
+			cd_sprite_attribute(&cd_podium_attribute, cd_podium_sprite);
+	}
+	else
+		jo_sprite_replace(&img, cd_podium_sprite);
+	cd_podium_shown = light;
+}
+
+static void cd_podium_add(level_mesh *m, const cd_room *room, int light, bool at_it)
+{
+	const int stand = CD_ROOM_PANEL_END + CD_ROOM_DESK_DEPTH + CD_ROOM_STAND; // across: where you stand at it
+	const int near = stand - PODIUM_NEAR, far = stand - PODIUM_FAR;
+	const int post_near = stand - PODIUM_POST_NEAR, post_far = stand - PODIUM_POST_FAR;
+	const int top = PODIUM_TOP, under = PODIUM_TOP - PODIUM_THICK, h = PODIUM_HALF, ph = PODIUM_POST_HALF;
+	const jo_color side = cd_room_lit(CD_ROOM_DESK_FRONT_DARK, CD_ROOM_DESK_FRONT_LIT, (unsigned)light);
+	// The top's corners, as its texture's: far left, far right, near right, near left (left is +out)
+	const int out[4] = {h, -h, -h, h}, across[4] = {far, far, near, near};
+	frustum_point c[4];
+
+	if (cd_podium_sprite < 0)
+		return;
+	if (light != cd_podium_shown)
+		cd_podium_paint(light);
+	/*
+	 * The post: its four sides, from the floor to the top's underside. Not while you're at it: from
+	 * there it's under the top, out of sight, and each face is ~half a point of a frame of jo's work
+	 * (the panel went from 83% to 99% with the podium and your hands: cd_bit_cpu.steps)
+	 */
+	if (!at_it)
+	{
+		cd_room_face(m, room, -ph, post_near, 0, ph, post_near, under, side, JO_3D_SORT_MIN);
+		cd_room_face(m, room, -ph, post_far, 0, ph, post_far, under, side, JO_3D_SORT_MIN);
+		cd_room_face(m, room, -ph, post_far, 0, -ph, post_near, under, side, JO_3D_SORT_MIN);
+		cd_room_face(m, room, ph, post_far, 0, ph, post_near, under, side, JO_3D_SORT_MIN);
+	}
+	// The top's lip, facing you (by its far point too: under your wrists)
+	cd_room_face(m, room, -h, near, under, h, near, top, side, JO_3D_SORT_MAX);
+	/*
+	 * The top: whole or not at all, as the sign (within the guard band VDP1 clips it itself). Sorted
+	 * by its far edge, not its nearest point: your hands rest on it, and by its near edge (nearer than
+	 * they are) it was drawn over them (cd_podium.steps)
+	 */
+	for (int k = 0; k < 4; ++k)
+		c[k] = grey_point(city_hub_point(room->side, room->wall, room->middle, out[k], across[k]), room->floor_z + top);
+	if (frustum_classify(&level_view, c, 4, FRUSTUM_GUARD) == 0)
+		level_face_textured(m, c, 4, 0, CD_ROOM_DESK_TOP_LIT, LEVEL_FOG_NONE, JO_3D_SORT_MAX, false, &cd_podium_attribute);
+}
+
+static void cd_panel_add(level_mesh *m, const cd_room *room, const cd_panel *panel, const cd_window *window, bool cursor,
+						 int light)
+{
+	static unsigned char pulse = 0; // the cursor's
+	const cd_panel_control *controls = cd_panel_controls();
+	const jo_color plate = cd_room_lit(CD_PANEL_PLATE_DARK, CD_PANEL_PLATE_LIT, light);
+	const jo_color button = cd_room_lit(CD_PANEL_BUTTON_DARK, CD_PANEL_BUTTON_LIT, light);
+	const jo_color live_part = cd_room_lit(CD_PANEL_NEEDLE_DARK, CD_PANEL_NEEDLE, light);
+	const jo_color lamp_off = cd_room_lit(CD_PANEL_LAMP_DARK, CD_PANEL_LAMP_OFF, light);
+	/*
+	 * The labels' darkening (the fog's 0 to 15): none with the tube full on (16), the most by half
+	 * light, and under a quarter none drawn. Twice as steep as the light: the fog's table takes off
+	 * at most half a colour's brightness, and the labels stayed pale while the plates went black
+	 * (cd_room_lights.steps, the flicker)
+	 */
+	const int label_dark = JO_MIN(2 * (TUBE_LIGHT_FULL - light), 15);
+	const bool labels = light >= CD_PANEL_LABEL_LIGHT;
+
+	pulse++;
+	if (labels)
+		cd_panel_wall_labels(m, room, controls, label_dark);
+	for (int i = 0; i < CD_PANEL_CONTROLS; ++i)
+	{
+		const cd_panel_control *c = &controls[i];
+		const int o0 = c->x - c->half_x, o1 = c->x + c->half_x;
+		const int t0 = c->at - c->half_at, t1 = c->at + c->half_at;
+		const int needle = panel->needle[i];
+		/*
+		 * Working (game/cd_puzzle.h says which: until the laser's on, only the power's): a dead
+		 * button's face is the plate's, a dead dial's pointer dim. The panel's dark but for what you
+		 * can use, and a press on the rest buzzes (cd_panel.c)
+		 */
+		const bool live = (panel->live & cd_panel_bit(i)) != 0;
+		const jo_color part = live ? live_part : lamp_off;
+		jo_color face = plate;
+
+		// The capacitors' meters: their numbers (cd_power_add), not a needle
+		if (window != JO_NULL && (i == CD_PANEL_C1_METER || i == CD_PANEL_C2_METER))
+		{
+			cd_power_add(m, room, window, i == CD_PANEL_C1_METER ? CD_WINDOW_POWER_C1 : CD_WINDOW_POWER_C2, c->x, c->at);
+			continue;
+		}
+		if (c->kind == CD_PANEL_BUTTON || c->kind == CD_PANEL_HOLD)
+			face = panel->flash[i] > 0 ? CD_PANEL_FLASH : live ? button : plate;
+		else if (c->kind == CD_PANEL_LAMP)
+			face = panel->flash[i] > 0 ? CD_PANEL_CURSOR_B : panel->value[i] ? CD_PANEL_LAMP_ON : lamp_off;
+		if (!cd_panel_rect(m, room, c->surface, o0, t0, o1, t1, CD_PANEL_PROUD, face, JO_3D_SORT_MIN))
+			continue; // (out of view: its parts too)
+		// A power button's sign, on its face (the lock's goes over its gauge, below). A dead one's
+		// dim, as its face is
+		if (c->kind == CD_PANEL_BUTTON && labels && cd_panel_sign(i) >= 0)
+			cd_panel_label(m, room, cd_panel_sign(i), c->x, c->at, CD_PANEL_SIGN_PROUD,
+						   live ? label_dark : JO_MAX(label_dark, CD_PANEL_LABEL_DEAD), JO_3D_SORT_PREVIOUS);
+		switch (c->kind)
+		{
+		case CD_PANEL_DIAL:
+			cd_panel_needle(m, room, c->surface, c->x, c->at, c->half_at - 3, cd_panel_angle(c, i, needle), part);
+			break;
+		case CD_PANEL_METER:
+			// Pivoted at its foot's middle, swinging 60 degrees each way
+			cd_panel_needle(m, room, c->surface, c->x, t0 + 2, 2 * c->half_at - 4, cd_panel_angle(c, i, needle), part);
+			break;
+		case CD_PANEL_SLIDER:
+		{
+			// Its knob: 8 zones along 112 (7 notches of 16: the needle's x16 is the distance itself)
+			const int knob = c->x - 56 + needle;
+
+			// (a little over the track's edges: no more, its zones' numbers are just over and under)
+			cd_panel_rect(m, room, c->surface, knob - 6, t0 - 2, knob + 6, t1 + 2, CD_PANEL_PART, part,
+						  JO_3D_SORT_PREVIOUS);
+			break;
+		}
+		case CD_PANEL_SWITCH:
+		{
+			// Its lever, thrown up (on: away from you) or down, and its lamp beside
+			const int lever_t = panel->value[i] ? t0 : c->at;
+
+			cd_panel_rect(m, room, c->surface, c->x - 3, lever_t, c->x + 3, lever_t + c->half_at, CD_PANEL_PART,
+						  part, JO_3D_SORT_PREVIOUS);
+			cd_panel_rect(m, room, c->surface, o1 + 3, t0, o1 + 9, t0 + 6, CD_PANEL_PROUD,
+						  panel->value[i] ? CD_PANEL_SWITCH_ON : lamp_off, JO_3D_SORT_MIN);
+			break;
+		}
+		case CD_PANEL_HOLD:
+			// Its gauge, filling across its face from the left as A's held: the width x hold / 60,
+			// as x 17 / 1024. (Over it, the cursor's frame hid it: cd_panel.steps)
+			if (panel->hold > 0)
+				cd_panel_rect(m, room, c->surface, o0 + 2, t0 + 2, o0 + 2 + (int)(((unsigned)((2 * c->half_x - 4) * panel->hold * 17)) >> 10),
+							  t1 - 2, CD_PANEL_PART, CD_PANEL_GAUGE, JO_3D_SORT_PREVIOUS);
+			// Its sign, the padlock, over the gauge (so it's still seen as it fills)
+			if (labels)
+				cd_panel_label(m, room, CD_PANEL_LABEL_LOCK, c->x, c->at, CD_PANEL_PART + 1,
+							   live ? label_dark : JO_MAX(label_dark, CD_PANEL_LABEL_DEAD), JO_3D_SORT_PREVIOUS);
+			break;
+		default:
+			break;
+		}
+	}
+	// The laser's display, over C1's: C2 out of the power it reads at
+	if (window != JO_NULL)
+		cd_power_add(m, room, window, CD_WINDOW_POWER_LASER, controls[CD_PANEL_C1_METER].x,
+					 controls[CD_PANEL_C1_METER].at + CD_POWER_LASER_RISE);
+	// The cursor's frame, round the control it's on: four bars, its colour pulsing
+	if (cursor)
+	{
+		const cd_panel_control *c = &controls[panel->cursor];
+		const int g = CD_PANEL_FRAME_GAP, w = CD_PANEL_FRAME_WIDTH;
+		const int o0 = c->x - c->half_x - g, o1 = c->x + c->half_x + g;
+		const int t0 = c->at - c->half_at - g, t1 = c->at + c->half_at + g;
+		// A triangle wave, 0 .. 16 and back, over 32 frames: the mix's share
+		const int beat = pulse & 31, mix = beat < 16 ? beat : 32 - beat;
+		const jo_color colour = cd_room_lit(CD_PANEL_CURSOR_A, CD_PANEL_CURSOR_B, (unsigned)mix);
+
+		cd_panel_rect(m, room, c->surface, o0 - w, t1, o1 + w, t1 + w, CD_PANEL_FRAME, colour, JO_3D_SORT_MIN);
+		cd_panel_rect(m, room, c->surface, o0 - w, t0 - w, o1 + w, t0, CD_PANEL_FRAME, colour, JO_3D_SORT_MIN);
+		cd_panel_rect(m, room, c->surface, o0 - w, t0, o0, t1, CD_PANEL_FRAME, colour, JO_3D_SORT_MIN);
+		cd_panel_rect(m, room, c->surface, o1, t0, o1 + w, t1, CD_PANEL_FRAME, colour, JO_3D_SORT_MIN);
+	}
+}
+
+/*
+ * The tubes' glow (jo's glow.h): a soft halo of light round each, as a camera sees a bright lamp.
+ * VDP1 can't do it cheaply: it blends at 50% only, and over a big area half-transparency is 6
+ * times slower a pixel (SKILLS.md). jo draws the glows on VDP2 instead, on a layer of its own
+ * (NBG2) over the 3D picture, its colour added to it: no VDP1 time at all, and the CPU's is
+ * placing a few discs a frame. Each tube's a row of soft discs along it (JO_3D_GLOW_DISC), their
+ * light added where they meet: each disc is placed at its own point, so the row lies along the tube
+ * however it's seen. (At first it was one JO_3D_GLOW_RECT a tube, sized to how long the tube looked:
+ * VDP2's cells can't turn, so its rectangle stayed square to the screen, and turned and looking up,
+ * the tube ran across it on a slant. The user, 2026-11-26: "The rectangle glow on the light bulbs do
+ * not orient correctly when turned at an angle looking up"; cd_glow.steps.) Their intensity is the
+ * tube's level, so they flicker with it.
+ *
+ * The cost: the layer reads VDP2's VRAM bank B0, where the rotating floor's (RBG0) data is, so jo
+ * hides the floor while the glows are on. Fine in here, where nothing looks out, but they have to
+ * be off the moment the city's floor shows again: main.c turns them off every frame you're not up
+ * there (level_cd_room_glows_off), before anything's drawn
+ */
+/*
+ * One soft disc at each tube's middle, as wide as the tube is long: a halo, round, so it's the same
+ * at any angle. (2026-11-26, the user: the rectangle glow "do not orient correctly when turned at an
+ * angle looking up": jo's JO_3D_GLOW_RECT is VDP2 cells, always square to the screen. Then 3 discs
+ * along each tube, 100 apart: the user saw "a absence box around them": where jo's glows overlap it
+ * adds their light only in the middle half of each disc (jo_glow_core_box), elsewhere the brighter
+ * one's cells are drawn over the other's, an 8 pixel edge cut through the halo. One disc each
+ * overlaps nothing: no edge, and cheaper: looking up 84%, peaks 95% (3 discs: 87%, 102%):
+ * cd_glow.steps. 4 discs of 48 had read as a row of beads)
+ */
+/*
+ * 1: a bar a tube instead of the disc, the glow turned along the tube's line on the screen: the
+ * game's own (tube_glow.h, game/glow_bar.h), not jo's. History: tried first inside jo (2026-11-27,
+ * a JO_3D_GLOW_BAR in a worktree, ../joengine-glow-bar): it turned with the tube, but writing its
+ * cells' pixels each frame cost too much (looking up 94-99%, peaks 106-111%, against the disc's 84%,
+ * 95%). jo's author suggested its transparency layer, which needs 30 fps: the room holds 60 (the
+ * user, 2026-11-28: "not in jo-engine ... I don't want to revert to 30fps"). The game's own copy,
+ * cells written each frame: 96%, peak 111% (on the slave CPU worse). Then (the user: "Look into
+ * making the glow a bit cheaper") ready-made cells, made once at a load, each frame only the map's
+ * names: looking up 61-85%, peaks 92% (the disc: 47-80%, peaks 87-91%); at the panel with bit 81-83%,
+ * peaks 89-91% (cd_glow.steps, cd_bit_cpu.steps). The halo's width is fixed in pixels now. 0: jo's
+ * disc, as before, and jo's glow module linked in again (~25 KB of program and memory): with the
+ * podium in, that no longer fits (the link fails 2.5 KB over the limit, 2026-11-28)
+ */
+#define CD_ROOM_GLOW_BAR 1
+#define CD_ROOM_GLOW_SPOTS 1		// discs along each tube (2 tubes: 2 glows, of the 15 jo shows at once)
+#define CD_ROOM_GLOW_APART 100		// world units between them, were there more than one
+#define CD_ROOM_GLOW_RADIUS 150		// world units: a disc's light, the tube's half length
+/*
+ * jo's glow sizes are in the units of the matrix it's drawn with, not the world's: jo moves a
+ * glow's position through the matrix, but takes its width, height and radius as they are. The
+ * world's matrix shrinks everything to 1 / VIEW_WORLD_SCALE (view.c: depths jo can handle), so the
+ * sizes are shrunk the same, a quarter (a shift by 2). Not shrunk, each glow was 4 times too big:
+ * a band of light across the whole screen
+ */
+#if VIEW_WORLD_SCALE != 4
+#error "The tubes' glow sizes are shrunk by a shift of 2: VIEW_WORLD_SCALE has changed"
+#endif
+#define CD_ROOM_GLOW_SHRINK 2
+/*
+ * A tube near the camera's plane (the one over the pad, as you stand under it) would be a huge
+ * rectangle: jo sizes it by its distance, so at a few dozen units it smeared a band of light across
+ * the whole top of the screen (cd_room_lights.steps, 2026-11-25). Its glow fades in from this depth
+ * (along the view) over the next 256: a shift by 4 gives the fade's 16 steps, no division
+ */
+#define CD_ROOM_GLOW_NEAR 128
+#if CD_ROOM_GLOW_SPOTS != 1
+#error "cd_room_glows' starting ids are written for one disc a tube"
+#endif
+#if !CD_ROOM_GLOW_BAR
+static int cd_room_glows[TUBE_LIGHT_TUBES][CD_ROOM_GLOW_SPOTS] = {{-1}, {-1}}; // (jo's discs)
+#endif
+static bool cd_room_glows_on = false;
+static bool cd_room_glows_failed = false; // jo found no room for them in VDP2's memory: not tried again
+
+/*
+ * jo builds the glows' cells in VDP2's VRAM the first time they're turned on: that took a frame
+ * too long (cd_room_ride.steps, the late count up one as you rose through the hatch). Done once
+ * as the city's memory is taken (corridor_meshes_take, a load), on and straight off again: the
+ * cells stay, and the layer's registers are put back before they're ever shown
+ */
+void level_cd_room_glows_prepare(void)
+{
+	static bool prepared = false;
+
+	if (prepared || cd_room_glows_failed)
+		return;
+	prepared = true;
+#if CD_ROOM_GLOW_BAR
+	if (!tube_glow_prepare())
+		cd_room_glows_failed = true;
+#else
+	if (!jo_3d_glows_enable(true))
+	{
+		cd_room_glows_failed = true;
+		return;
+	}
+	jo_3d_glows_enable(false);
+#endif
+}
+
+void level_cd_room_glows(const cd_room *room, const unsigned char *light)
+{
+	const int high = room->ceiling_z - room->floor_z;
+
+	if (cd_room_glows_failed || !level_view_on)
+		return;
+#if CD_ROOM_GLOW_BAR
+	{
+		// Each tube's two ends (out -+ its half length, at its across, just under it), and their light
+		jo_pos3D_fixed ends[TUBE_LIGHT_TUBES][2];
+		unsigned char lit[TUBE_LIGHT_TUBES];
+
+		if (!cd_room_glows_on)
+		{
+			tube_glow_show(true);
+			cd_room_glows_on = true;
+		}
+		for (int i = 0; i < TUBE_LIGHT_TUBES; ++i)
+		{
+			for (int e = 0; e < 2; ++e)
+			{
+				const frustum_point c = grey_point(city_hub_point(room->side, room->wall, room->middle,
+																  e == 0 ? -CD_ROOM_TUBE_HALF : CD_ROOM_TUBE_HALF,
+																  cd_room_tube_across[i]),
+												   room->floor_z + high - CD_ROOM_TUBE_DROP + (CD_ROOM_TUBE_THICK >> 1));
+
+				ends[i][e].x = jo_int2fixed(c.x);
+				ends[i][e].y = jo_int2fixed(c.y);
+				ends[i][e].z = jo_int2fixed(c.z);
+			}
+			lit[i] = light[i];
+		}
+		// (its light's width fixed in pixels: game/glow_bar.h)
+		tube_glow_draw(ends, TUBE_LIGHT_TUBES, lit);
+	}
+#else
+	if (!cd_room_glows_on)
+	{
+		if (!jo_3d_glows_enable(true))
+		{
+			cd_room_glows_failed = true;
+			return;
+		}
+		cd_room_glows_on = true;
+	}
+	for (int i = 0; i < TUBE_LIGHT_TUBES; ++i)
+		for (int k = 0; k < CD_ROOM_GLOW_SPOTS; ++k)
+		{
+			// Along the tube (the room's out), spread about its middle (one: at it)
+			const int out = ((2 * k - (CD_ROOM_GLOW_SPOTS - 1)) * CD_ROOM_GLOW_APART) >> 1;
+			const frustum_point c = grey_point(city_hub_point(room->side, room->wall, room->middle, out, cd_room_tube_across[i]),
+											   room->floor_z + high - CD_ROOM_TUBE_DROP + (CD_ROOM_TUBE_THICK >> 1));
+			int *id = &cd_room_glows[i][k];
+			jo_pos3D_fixed at;
+
+			at.x = jo_int2fixed(c.x);
+			at.y = jo_int2fixed(c.y);
+			at.z = jo_int2fixed(c.z);
+			if (*id < 0)
+			{
+				// Added once, the first time up: cool white, the tubes' own colour; a soft disc, no rays
+				*id = jo_3d_glow_add(&at, 150, 170, 220, CD_ROOM_GLOW_RADIUS >> CD_ROOM_GLOW_SHRINK, 0);
+				if (*id < 0)
+					continue;
+				jo_3d_glow_set_shape(*id, JO_3D_GLOW_DISC, 0, 0);
+			}
+			jo_3d_glow_set_position(*id, &at); // (a no-op unless the room moved: one per round)
+			{
+				// Each disc faded by its own depth: one near the camera's plane would be huge (below)
+				const frustum *v = &level_view;
+				const int depth = ASR((c.x - v->eye.x) * v->forward[0] + (c.y - v->eye.y) * v->forward[1] +
+										  (c.z - v->eye.z) * v->forward[2],
+									  10);
+				const int fade = depth <= CD_ROOM_GLOW_NEAR				 ? 0
+								 : depth >= CD_ROOM_GLOW_NEAR + 256 ? 16
+																	 : ASR(depth - CD_ROOM_GLOW_NEAR, 4);
+
+				// 0 .. 256: the tube's level (0 .. 16) times the fade (0 .. 16)
+				jo_3d_glow_set_intensity(*id, light[i] * fade);
+			}
+		}
+	{
+		// The eye: jo aims its rays at the lamps from it (none set here: every lamp's seen, but it reads it)
+		jo_pos3D_fixed eye;
+
+		eye.x = jo_int2fixed(level_view.eye.x);
+		eye.y = jo_int2fixed(level_view.eye.y);
+		eye.z = jo_int2fixed(level_view.eye.z);
+		jo_3d_glows_draw(&eye);
+	}
+#endif
+}
+
+void level_cd_room_glows_off(void)
+{
+	if (!cd_room_glows_on)
+		return;
+#if CD_ROOM_GLOW_BAR
+	tube_glow_show(false); // the floor (RBG0) shown again
+#else
+	jo_3d_glows_enable(false); // the floor (RBG0) shown again
+#endif
+	cd_room_glows_on = false;
+}
+
+/*
+ * The window's rectangles (game/cd_window.h), on the glass's plane, straight after it in the order
+ * the window lists them (JO_3D_SORT_PREVIOUS): the disc's marks, then the beam's spot over them.
+ * Window x runs left to right as you face the panel (the room's out the other way: cd_panel.h), y
+ * up from the glass's foot.
+ *
+ * Cheap: the glass is tested against the view once. Inside the guard band (the screen's reach and
+ * then some: VDP1 only needs corners within its 1023 pixels, and clips to the screen itself), its
+ * rectangles go as they are, each corner a multiply and an add along the glass, no test and no
+ * cut of their own. Only when the glass crosses the guard band (stood close and turned) is each one
+ * tested and cut as the room's faces are. (Each with its own corners worked out, tested and cut,
+ * the window and the readout cost a fifth of a frame: cd_window_cpu.steps, 2026-11-26)
+ */
+static void cd_window_add(level_mesh *m, const cd_room *room, const cd_window *window)
+{
+	static const jo_color colours[CD_WINDOW_COLOURS] = {
+		JO_COLOR_RGB(0, 0, 4),		  // the scratch: darker than the disc
+		JO_COLOR_RGB(255, 120, 24),	  // a file read: its track, the city's orange (what's live)
+		JO_COLOR_RGB(70, 110, 190),	  // the track under the spot
+		JO_COLOR_RGB(110, 120, 150),  // a sector going by: grey
+		JO_COLOR_RGB(90, 255, 130),	  // read: green (bit's switch's)
+		JO_COLOR_RGB(255, 40, 40),	  // failed: red
+		JO_COLOR_RGB(170, 210, 255),  // read, empty: pale
+		JO_COLOR_RGB(90, 30, 70),	  // the spot under power: dim
+		JO_COLOR_RGB(200, 140, 255),  // at it: the laser's violet-white
+		JO_COLOR_RGB(255, 150, 60),	  // over it: hot
+		JO_COLOR_RGB(255, 255, 255),  // focused: its middle
+		JO_COLOR_RGB(255, 250, 220),  // a flare
+	};
+	const int glass = CD_ROOM_PANEL_END - CD_ROOM_WINDOW_DEPTH, z0 = room->floor_z + CD_ROOM_WINDOW_BOTTOM;
+	// The glass's plane: its middle at the foot, and a step of 1 across it (x is the room's -out:
+	// the room's square to the world, so the step's 1 or -1 along one axis)
+	const world_point o = city_hub_point(room->side, room->wall, room->middle, 0, glass);
+	const world_point one = city_hub_point(room->side, room->wall, room->middle, -1, glass);
+	const int dx = one.x - o.x, dy = one.y - o.y;
+	frustum_point c[4];
+	unsigned glass_planes;
+
+	for (int k = 0; k < 4; ++k)
+	{
+		const int x = k == 0 || k == 1 ? -CD_WINDOW_HALF : CD_WINDOW_HALF, y = k == 1 || k == 2 ? CD_WINDOW_HEIGHT : 0;
+
+		c[k] = grey_point((world_point){o.x + x * dx, o.y + x * dy}, z0 + y);
+	}
+	glass_planes = frustum_classify(&level_view, c, 4, FRUSTUM_GUARD);
+	if (glass_planes == FRUSTUM_OUTSIDE)
+		return;
+	for (int k = 0; k < window->count; ++k)
+	{
+		const cd_window_rect *r = &window->rects[k];
+		// Corners as cd_room_face lists an upright face: foot, top, then the other side's top, foot
+		const int xs[4] = {r->x0, r->x0, r->x1, r->x1}, ys[4] = {r->y0, r->y1, r->y1, r->y0};
+
+		for (int i = 0; i < 4; ++i)
+			c[i] = grey_point((world_point){o.x + xs[i] * dx, o.y + xs[i] * dy}, z0 + ys[i]);
+		level_face_add(m, c, 4, glass_planes == 0 ? 0 : frustum_classify(&level_view, c, 4, FRUSTUM_SCREEN),
+					   colours[r->colour], LEVEL_FOG_NONE, JO_3D_SORT_PREVIOUS, false);
+	}
+}
+
+/*
+ * The drive's readout over the window (game/cd_window.h): one textured quad, its picture drawn by
+ * the program (cd_readout_draw) from the panel's letters (tools/make_labels.py: their bits,
+ * CD_PANEL_GLYPH_BITS) only when its text changes, and copied into its sprite in VDP1's memory
+ * (jo_sprite_replace). The plate, the letters, a lamp left of each file's row (green once it's
+ * read): all in the picture. At first it was a quad a character (40), and with the window the room
+ * went from 79% of a frame to 117%, 51 fps (cd_window_cpu.steps).
+ *
+ * Its own light: not dimmed with the tube. The pickup's row in the city's orange (live), a damaged
+ * entry red, the rest the labels' ink. 2 units a texel, as the labels
+ */
+#define CD_READOUT_TOP 316 // up the wall: the window's top is 230, the screen's ~324 from where you stand
+#define CD_READOUT_PLATE JO_COLOR_RGB(2, 3, 8)
+#define CD_READOUT_INK JO_COLOR_RGB(200, 214, 236) // the labels' (make_labels.py's INK)
+#define CD_READOUT_LIVE JO_COLOR_RGB(255, 140, 40)
+#define CD_READOUT_DAMAGED JO_COLOR_RGB(255, 60, 50)
+#define CD_READOUT_LAMP_OFF JO_COLOR_RGB(10, 24, 16)
+#define CD_READOUT_LAMP_ON JO_COLOR_RGB(90, 255, 130)
+// In the picture: a lamp column 8 wide, then the rows of 10 characters 8 apart (each 5 wide, a
+// texel in); the rows 9 apart, 3 texels in from the top
+#define CD_READOUT_CHARS_X 8
+#define CD_READOUT_ROWS_Y 3
+#define CD_READOUT_ROW_PITCH 9
+static int cd_readout_sprite = -1;
+static jo_3d_polygon_attribute cd_readout_attribute;
+// What the picture shows now (it's drawn again when the window's readout differs)
+static char cd_readout_shown[CD_WINDOW_ROWS][CD_WINDOW_COLUMNS + 1];
+static bool cd_readout_shown_read[CD_WINDOW_ROWS], cd_readout_shown_damaged[CD_WINDOW_ROWS];
+
+/*
+ * The power column's displays (game/cd_window.h: each capacitor's charge out of its size, and the
+ * laser's C2 out of the power it reads at), each a textured quad as the readout is: its picture drawn
+ * when its text or colour changes (cd_power_add). They stand where the capacitors' needles were: on a
+ * plate 44 units wide a needle couldn't say 4 from 5. Their own light, as the readout's, lit from the
+ * start: the first layer's played with them
+ */
+#define CD_POWER_UNDER JO_COLOR_RGB(110, 120, 160) // the laser's under its power: a cool grey
+static int cd_power_sprite[CD_WINDOW_POWERS] = {-1, -1, -1};
+static jo_3d_polygon_attribute cd_power_attribute[CD_WINDOW_POWERS];
+// What each picture shows now (drawn again when the window's differs)
+static char cd_power_shown[CD_WINDOW_POWERS][CD_WINDOW_POWER_COLUMNS + 1];
+static unsigned char cd_power_shown_ink[CD_WINDOW_POWERS];
+
+// A sprite's attribute for a textured quad: as the glass's (jo_3d_create_plane's defaults)
+static void cd_sprite_attribute(jo_3d_polygon_attribute *attribute, int sprite)
+{
+	jo_3d_mesh setter; // jo's texture setter works on a mesh: pointed at the one attribute
+
+	setter.data.polygon_count = 1;
+	setter.data.attributes = attribute;
+	JO_ZERO(attribute->sort);
+	JO_ZERO(attribute->draw_mode);
+	JO_ZERO(attribute->gouraud_table);
+	attribute->plane = JO_3D_DUAL_PLANE;
+	jo_3d_set_mesh_polygon_texture(&setter, sprite, 0);
+}
+
+// Its sprite, and the power displays', at start-up (cd_panel_labels_load): blank, the plate's
+// colour all over (one blank picture, the readout's size, for all: the displays' are smaller)
+static void cd_readout_load(void)
+{
+	jo_color *blank = (jo_color *)jo_malloc(CD_READOUT_WIDTH * CD_READOUT_HEIGHT * sizeof(jo_color));
+
+	if (blank == JO_NULL)
+		return;
+	for (int i = 0; i < CD_READOUT_WIDTH * CD_READOUT_HEIGHT; ++i)
+		blank[i] = CD_READOUT_PLATE;
+	cd_readout_sprite = jo_sprite_add_rgb(blank, CD_READOUT_WIDTH, CD_READOUT_HEIGHT);
+	for (int k = 0; k < CD_WINDOW_POWERS; ++k)
+	{
+		cd_power_sprite[k] = jo_sprite_add_rgb(blank, CD_POWER_WIDTH, CD_POWER_HEIGHT);
+		if (cd_power_sprite[k] >= 0)
+			cd_sprite_attribute(&cd_power_attribute[k], cd_power_sprite[k]);
+		cd_power_shown[k][0] = '\0'; // (differs from any display: drawn the first time)
+	}
+	jo_free(blank);
+	cd_room_sign_paint(-1); // the sign's words (cd_room_sign), dark till the tube's light is known
+	cd_podium_paint(-1);	// and the podium's top (cd_podium_add)
+	if (cd_readout_sprite < 0)
+		return;
+	for (int r = 0; r < CD_WINDOW_ROWS; ++r)
+		cd_readout_shown[r][0] = '\0'; // (differs from any readout: drawn the first time)
+	cd_sprite_attribute(&cd_readout_attribute, cd_readout_sprite);
+}
+
+/*
+ * A row of text into a picture `width` texels wide: `count` characters from `text`, the first's
+ * top-left at (x, y), each `pitch` texels on from the last, in the panel's 5 x 7 letters (their
+ * bits: CD_PANEL_GLYPH_BITS). A space, or a character that isn't a glyph, is left as it is. No shift
+ * by a variable: a column's bit from a table. (The readout's and the power displays')
+ */
+static void cd_glyphs_draw(jo_color *px, int width, int x, int y, const char *text, int count, int pitch, jo_color ink)
+{
+	// (One copy of the string, searched and counted from: two uses of the literal needn't be one copy,
+	// and a place found in one and counted from the other is nonsense: game/cd_manual.c, text)
+	static const char glyphs[] = CD_PANEL_GLYPH_CHARS;
+	static const unsigned char bits[sizeof glyphs - 1][7] = CD_PANEL_GLYPH_BITS;
+	static const unsigned char column[5] = {0x10, 0x08, 0x04, 0x02, 0x01};
+
+	for (int c = 0; c < count; ++c)
+	{
+		const char *g = text[c] == ' ' ? JO_NULL : strchr(glyphs, text[c]);
+
+		if (g == JO_NULL)
+			continue;
+		for (int gy = 0; gy < 7; ++gy)
+		{
+			const unsigned char row = bits[g - glyphs][gy];
+			jo_color *p = &px[(y + gy) * width + x + c * pitch];
+
+			for (int gx = 0; gx < 5; ++gx)
+				if (row & column[gx])
+					p[gx] = ink;
+		}
+	}
+}
+
+// The picture of a readout, into px (CD_READOUT_WIDTH x CD_READOUT_HEIGHT)
+static void cd_readout_draw(jo_color *px, const cd_window *window)
+{
+	for (int i = 0; i < CD_READOUT_WIDTH * CD_READOUT_HEIGHT; ++i)
+		px[i] = CD_READOUT_PLATE;
+	for (int r = 0; r < CD_WINDOW_ROWS; ++r)
+	{
+		const int y0 = CD_READOUT_ROWS_Y + r * CD_READOUT_ROW_PITCH;
+		const jo_color ink = r == 0 ? CD_READOUT_LIVE : window->damaged[r] ? CD_READOUT_DAMAGED : CD_READOUT_INK;
+
+		// Each character 8 apart, a texel into its 8
+		cd_glyphs_draw(px, CD_READOUT_WIDTH, CD_READOUT_CHARS_X + 1, y0, window->readout[r], CD_WINDOW_COLUMNS, 8, ink);
+		// A file's lamp, 4 x 4 by its letters' middle (row 0 is the pickup's: none). From the start,
+		// listed or not: red till its file's read, then green (cd_window.h, read[])
+		if (r > 0)
+			for (int ly = 2; ly < 6; ++ly)
+				for (int lx = 2; lx < 6; ++lx)
+					px[(y0 + ly) * CD_READOUT_WIDTH + lx] = window->read[r] ? CD_READOUT_LAMP_ON : CD_READOUT_DAMAGED;
+	}
+}
+
+static void cd_window_readout_add(level_mesh *m, const cd_room *room, const cd_window *window)
+{
+	const int half_w = CD_READOUT_WIDTH * CD_PANEL_LABEL_UNITS / 2, high = CD_READOUT_HEIGHT * CD_PANEL_LABEL_UNITS;
+	const int across[4] = {-half_w, half_w, half_w, -half_w}; // TL, TR, BR, BL: the picture's top-left first
+	const int up[4] = {CD_READOUT_TOP, CD_READOUT_TOP, CD_READOUT_TOP - high, CD_READOUT_TOP - high};
+	frustum_point c[4];
+
+	if (cd_readout_sprite < 0)
+		return;
+	/*
+	 * Drawn again when it says something else: into the room's own memory (on the ride up the room
+	 * borrows the city's arrays and there's none: it waits), then copied into its sprite. A few
+	 * thousand pixels and a 7 KB copy, a few times a second at most (the jog turned)
+	 */
+	if (cd_room_meshes != JO_NULL &&
+		(memcmp(cd_readout_shown, window->readout, sizeof cd_readout_shown) != 0 ||
+		 memcmp(cd_readout_shown_read, window->read, sizeof cd_readout_shown_read) != 0 ||
+		 memcmp(cd_readout_shown_damaged, window->damaged, sizeof cd_readout_shown_damaged) != 0))
+	{
+		jo_img img;
+
+		cd_readout_draw(cd_room_meshes->readout, window);
+		img.width = CD_READOUT_WIDTH;
+		img.height = CD_READOUT_HEIGHT;
+		img.data = cd_room_meshes->readout;
+		jo_sprite_replace(&img, cd_readout_sprite);
+		jo_memcpy(cd_readout_shown, window->readout, sizeof cd_readout_shown);
+		jo_memcpy(cd_readout_shown_read, window->read, sizeof cd_readout_shown_read);
+		jo_memcpy(cd_readout_shown_damaged, window->damaged, sizeof cd_readout_shown_damaged);
+	}
+	for (int k = 0; k < 4; ++k)
+		c[k] = grey_point(city_hub_point(room->side, room->wall, room->middle, -across[k], CD_ROOM_PANEL_END + CD_PANEL_LABEL_PROUD),
+						  room->floor_z + up[k]);
+	// Whole or not at all (cd_panel_label): within the guard band VDP1 clips it to the screen itself
+	if (frustum_classify(&level_view, c, 4, FRUSTUM_GUARD) != 0)
+		return;
+	level_face_textured(m, c, 4, 0, CD_READOUT_PLATE, LEVEL_FOG_NONE, JO_3D_SORT_MIN, false, &cd_readout_attribute);
+}
+
+/*
+ * A power display (cd_window_power) centred on (x, t) on the wall, as a meter's plate stands. Its
+ * picture's drawn again first if it says something else (into the room's memory, then copied into
+ * its sprite: 768 bytes, when a button's pressed). False: not drawn (no sprite, or out past the
+ * guard band)
+ */
+static bool cd_power_add(level_mesh *m, const cd_room *room, const cd_window *window, int display, int x, int t)
+{
+	const int across[4] = {x - CD_POWER_HALF_X, x + CD_POWER_HALF_X, x + CD_POWER_HALF_X, x - CD_POWER_HALF_X}; // TL, TR, BR, BL
+	const int up[4] = {t + CD_POWER_HALF_AT, t + CD_POWER_HALF_AT, t - CD_POWER_HALF_AT, t - CD_POWER_HALF_AT};
+	frustum_point c[4];
+
+	if (cd_power_sprite[display] < 0)
+		return false;
+	if (cd_room_meshes != JO_NULL && (strcmp(cd_power_shown[display], window->power[display]) != 0 ||
+									  cd_power_shown_ink[display] != window->power_ink[display]))
+	{
+		static const jo_color inks[] = {CD_READOUT_INK, CD_POWER_UNDER, CD_READOUT_LAMP_ON, CD_READOUT_LIVE,
+										CD_READOUT_DAMAGED}; // cd_window_ink's
+		jo_color *px = cd_room_meshes->power[display];
+		jo_img img;
+
+		for (int i = 0; i < CD_POWER_WIDTH * CD_POWER_HEIGHT; ++i)
+			px[i] = CD_READOUT_PLATE;
+		// 5 characters 6 apart (29 texels), a texel in from the left; the letters' 7 rows 2 down
+		cd_glyphs_draw(px, CD_POWER_WIDTH, 1, 2, window->power[display], CD_WINDOW_POWER_COLUMNS, 6,
+					   inks[window->power_ink[display]]);
+		img.width = CD_POWER_WIDTH;
+		img.height = CD_POWER_HEIGHT;
+		img.data = px;
+		jo_sprite_replace(&img, cd_power_sprite[display]);
+		jo_memcpy(cd_power_shown[display], window->power[display], sizeof cd_power_shown[display]);
+		cd_power_shown_ink[display] = window->power_ink[display];
+	}
+	for (int k = 0; k < 4; ++k)
+		c[k] = grey_point(city_hub_point(room->side, room->wall, room->middle, -across[k], CD_ROOM_PANEL_END + CD_PANEL_PROUD),
+						  room->floor_z + up[k]); // (x to the room's out: cd_panel.h)
+	// Within the guard band VDP1 clips it to the screen itself (as the readout): at the screen's edge
+	// it's cut, not gone (no plate's drawn behind it: a display gone would leave bare wall)
+	if (frustum_classify(&level_view, c, 4, FRUSTUM_GUARD) != 0)
+		return false;
+	return level_face_textured(m, c, 4, 0, CD_READOUT_PLATE, LEVEL_FOG_NONE, JO_3D_SORT_MIN, false, &cd_power_attribute[display]);
+}
+
+/*
+ * The manual held up to read (game/cd_manual.h): its page over the view, a texel a pixel (stretched,
+ * VDP1 doubled some rows of the readout's letters: SKILLS.md), 240 x 208 of the screen's 320 x 240.
+ * A texture of 16 colours (4 bits a texel: jo_sprite_add_4bits_lut, 25 KB of VDP1's memory, a
+ * quarter of an RGB one's), a sprite of its own only while it's held: given back when it's put down.
+ *
+ * Its picture's drawn when it's picked up and at each turn of a page, a part a frame
+ * (CD_MANUAL_PARTS), then put into VDP1's memory the frame after: done at once it took over two
+ * frames' worth of the master CPU, a frame late at every turn (cd_manual.steps: peaks of 235%).
+ * Meanwhile the page before stays up (picked up, nothing for 4 frames: 1/15 s). The picture's
+ * memory is taken when it's picked up and given back when it's put down, not each frame
+ */
+// Its depth among the room's: over everything, as the HUD's parts are (hud.c: 2.4 to 6). At 100 the
+// room's own faces were sorted over it (cd_manual.steps: held, VDP1 busy and nothing seen)
+#define CD_MANUAL_Z 3
+static int cd_manual_sprite = -1;
+static int cd_manual_shown = -1;			 // the page in it
+static unsigned char *cd_manual_px = JO_NULL; // the picture being drawn (CD_MANUAL_BYTES), while it's held
+static int cd_manual_building = -1;			 // the page being drawn into it
+static int cd_manual_part = 0;				 // and its next part (CD_MANUAL_PARTS: done, to VDP1 next)
+
+void level_cd_manual_draw(const cd_manual *manual)
+{
+	// Each ink's colour (game/cd_manual.h's order; 0 see-through, never 15: VDP1's end code)
+	static const jo_color lut[16] = {
+		// (a blueprint since 2026-11-28: its paper blueprint blue, its grid a lighter blue, the text
+		// near white, headings and what matters amber, the drawings' lines white, the damage red)
+		JO_COLOR_Transparent,	   JO_COLOR_RGB(40, 44, 62),	JO_COLOR_RGB(80, 88, 112),	 JO_COLOR_RGB(18, 52, 128),
+		JO_COLOR_RGB(40, 82, 160),  JO_COLOR_RGB(206, 222, 250), JO_COLOR_RGB(255, 196, 64),  JO_COLOR_RGB(255, 255, 255),
+		JO_COLOR_RGB(176, 182, 196), JO_COLOR_RGB(96, 102, 118), JO_COLOR_RGB(255, 56, 48), 0, 0, 0, 0, 0};
+
+	if (manual == JO_NULL || !manual->held)
+	{
+		// Given back only while it's still the last sprite: freeing from it frees all after it too.
+		// (Something added since, its 25 KB are lost till the next free from before it: never yet)
+		if (cd_manual_sprite >= 0 && jo_get_last_sprite_id() == cd_manual_sprite)
+			jo_sprite_free_from(cd_manual_sprite);
+		cd_manual_sprite = -1;
+		cd_manual_shown = -1;
+		cd_manual_building = -1;
+		if (cd_manual_px != JO_NULL)
+			jo_free(cd_manual_px);
+		cd_manual_px = JO_NULL;
+		return;
+	}
+	if (cd_manual_px == JO_NULL && (cd_manual_px = (unsigned char *)jo_malloc(CD_MANUAL_BYTES)) == JO_NULL)
+		return;
+	// A page to draw (picked up, or turned, even mid-way through the last: started again)
+	if (manual->page != cd_manual_shown && manual->page != cd_manual_building)
+	{
+		cd_manual_building = manual->page;
+		cd_manual_part = 0;
+	}
+	if (cd_manual_building >= 0)
+	{
+		if (cd_manual_part < CD_MANUAL_PARTS)
+			cd_manual_draw_part(cd_manual_px, cd_manual_building, cd_manual_part++);
+		else
+		{
+			// Drawn: into VDP1's memory, in the place of the page before
+			if (cd_manual_sprite >= 0 && jo_get_last_sprite_id() == cd_manual_sprite)
+				jo_sprite_free_from(cd_manual_sprite);
+			cd_manual_sprite = jo_sprite_add_4bits_lut(cd_manual_px, CD_MANUAL_WIDTH, CD_MANUAL_HEIGHT, lut);
+			cd_manual_shown = cd_manual_building;
+			cd_manual_building = -1;
+		}
+	}
+	if (cd_manual_sprite < 0)
+		return;
+	jo_sprite_change_sprite_scale_fixed(JO_FIXED_1); // (a texel a pixel; the float version's emulated)
+	jo_sprite_draw3D(cd_manual_sprite, 0, 0, CD_MANUAL_Z);
 }

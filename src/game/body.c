@@ -185,6 +185,10 @@ void body_update(body *b, const body_state *s)
 	 */
 	neck = point(0, -U(1), s->eye - U(BODY_EYE_TO_NECK));
 	drop = neck.z - (prone || s->mode == BODY_SLIDE ? U(4) : U(14)); // how low the pelvis may go
+	// Kneeling, the hips are held a thigh above the knee on the floor: the lower the eye, the more
+	// you lean forward over them
+	if (s->mode == BODY_KNEEL)
+		drop = neck.z - U(BODY_KNEEL_HIP);
 	if (drop > U(BODY_TORSO) || s->mode == BODY_CLIMB)
 		drop = U(BODY_TORSO); // climbing, the ground's the ledge's top: you hang below it, upright
 	if (drop < 0)
@@ -252,6 +256,33 @@ void body_update(body *b, const body_state *s)
 			want_hand[k] = k == 0 && b->plant > -U(BODY_PLANT_BEHIND) ? point(-U(9), b->plant, 0)
 																	   : point(shoulder.x + side * U(3), shoulder.y + U(22), shoulder.z + U(1));
 			want_foot[k] = k == 0 ? point(U(2), U(12), U(10)) : point(U(9), -U(4), U(7));
+			break;
+		case BODY_PULLED:
+			/*
+			 * Pulled back into yourself (off the data bus: the camera's sucked into the back of your
+			 * head from behind you): the arms flung back and out, as if yanked by the wrists, up a
+			 * little so they splay into view of the camera behind rather than point straight at it
+			 * (a bone seen end on isn't drawn: level.c, body_across). The right leg's dragged back
+			 */
+			want_hand[k] = point(shoulder.x + side * U(14), shoulder.y - U(14), shoulder.z + U(2));
+			want_foot[k] = k == 0 ? point(-U(BODY_HIPS), U(3), U(2)) : point(U(BODY_HIPS + 1), -U(16), U(6));
+			break;
+		case BODY_KNEEL:
+			/*
+			 * Landed, down on one knee: the left foot planted ahead, its knee up; the right shin flat
+			 * on the floor behind, so its knee's on the ground (the hips BODY_KNEEL_HIP up: the knee
+			 * comes out at the floor, test_body.c). The left forearm forward over the raised knee,
+			 * where your eyes (looking down: landing.h) catch the hand; the right reaching for the
+			 * floor beside you (pulled in to its reach: solve). Lower on the knee, the hands were
+			 * under the view's bottom edge: only floor was seen (bus_landing.steps, 2026-11-30)
+			 */
+			want_foot[k] = k == 0 ? point(-U(BODY_HIPS), pelvis.y + U(18), U(2)) : point(U(BODY_HIPS), pelvis.y - U(16), U(2));
+			want_hand[k] = k == 0 ? point(-U(5), U(17), U(20)) : point(U(13), U(8), U(1));
+			break;
+		case BODY_CONSOLE:
+			// At the podium: the hands on its top, where its springs have them; standing still
+			want_hand[k] = s->hold[k];
+			want_foot[k] = point(side * U(BODY_HIPS), 0, U(2));
 			break;
 		case BODY_CLIMB:
 			/*
@@ -331,7 +362,13 @@ void body_update(body *b, const body_state *s)
 		else
 		{
 			// (a vault's hand has 5 frames on the top: it must get there in one or two)
-			const int shift = (s->mode == BODY_MOVING && b->mode_frames > 12) || s->mode == BODY_VAULT || s->mode == BODY_CLIMB ? 1 : 2;
+			// (at the podium, half the way a frame: the springs' wobble comes through, a little softened)
+			// (pulled and landing, a jerk and a thud: half the way a frame, not a quarter)
+			const int shift = (s->mode == BODY_MOVING && b->mode_frames > 12) || s->mode == BODY_VAULT || s->mode == BODY_CLIMB ||
+							  s->mode == BODY_PULLED || s->mode == BODY_KNEEL ||
+									  (s->mode == BODY_CONSOLE && b->mode_frames > 8)
+								  ? 1
+								  : 2;
 
 			ease(&b->hand[k], want_hand[k], shift);
 			ease(&b->foot[k], want_foot[k], shift);

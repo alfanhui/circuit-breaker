@@ -1,0 +1,176 @@
+# cd_window.steps with the debug text on, a wait of 2.5 s before each shot (the cpu figure's a
+# second's average), and then B, a look left and back across the lit window, and the walk back
+# towards the pad: the CPU and VDP1 at the panel with the window lit and the readout full.
+# The CD block panel's window and readout (game/cd_window.h; docs/CD_BLOCK.md, slice 4): the
+# puzzle film's route (cd_puzzle.steps: Jump to the room, the 16 presses that power the laser, the
+# focus, the spindle, the TOC's read and its repair) with shots of what the window shows on the way:
+# dark, then the spot blurred, sharpening, focused with its track and sectors; the sectors smeared
+# and drifting at the wrong speed, ticking steadily at the right one; green as the TOC's read (red
+# too: B's entry's damaged); the readout over the window with A's address and B's garbage, then B's
+record_sound
+wait_up
+wait 1
+press start
+wait 0.3
+press r 10
+wait 0.3
+press start
+wait 2.6
+keydown up
+wait 2.4
+keyup up
+wait 0.8
+wait 2.5
+shot cpu_00_dark
+# 1: C1,C2 0,11
+press down
+press a
+wait 0.4
+wait 2.5
+shot cpu_01_c2_full
+# 2: C1,C2 7,4
+press right
+press down
+press a
+# 3: C1,C2 0,4
+press up
+press up
+press a
+# 4: C1,C2 4,0
+press down
+press down
+press a
+# 5: C1,C2 4,11
+press left
+press up
+press a
+# 6: C1,C2 7,8
+press right
+press down
+press a
+# 7: C1,C2 0,8
+press up
+press up
+press a
+# 8: C1,C2 7,1
+press down
+press down
+press a
+# 9: C1,C2 0,1
+press up
+press up
+press a
+# 10: C1,C2 1,0
+press down
+press down
+press a
+# 11: C1,C2 1,11
+press left
+press up
+press a
+# 12: C1,C2 7,5
+press right
+press down
+press a
+# 13: C1,C2 0,5
+press up
+press up
+press a
+# 14: C1,C2 5,0
+press down
+press down
+press a
+# 15: C1,C2 5,11
+press left
+press up
+press a
+# 16: C1,C2 7,9
+press right
+press down
+press a
+wait 0.6
+wait 2.5
+shot cpu_02_powered
+# Layer 2: the focus dial (the cursor's way: the panel's own neighbours)
+press right
+press right
+press right
+press up
+press r 2
+wait 0.6
+wait 2.5
+shot cpu_03a_blur
+press r 3
+wait 0.6
+wait 2.5
+shot cpu_03b_focused
+# The spindle, at zone 0's speed
+press down
+press left
+press left
+press r 9
+wait 0.4
+wait 2.5
+shot cpu_03c_slow_a
+wait 2.5
+shot cpu_03d_slow_b
+press r 5
+wait 0.6
+wait 2.5
+shot cpu_03e_right_a
+wait 2.5
+shot cpu_03f_right_b
+# The focus lock, held: a read
+press up
+press down
+keydown a
+wait 0.5
+wait 2.5
+shot cpu_04_reading
+wait 0.3
+wait 2.5
+shot cpu_04b_reading
+wait 0.8
+keyup a
+wait 0.3
+wait 2.5
+shot cpu_05_toc_grid
+# The TOC's damaged sector: lamps 0, 2, 5, 7, 9, 13 (each flips its row and column)
+press left
+press a
+press right
+press right
+press a
+press left
+press down
+press a
+wait 0.2
+wait 2.5
+shot cpu_06_flipping
+press right
+press right
+press a
+press left
+press left
+press down
+press a
+press down
+press a
+wait 0.4
+wait 2.5
+shot cpu_07_repaired
+wait 1
+press b
+wait 0.5
+hold left 0.6
+wait 2.5
+shot cpu_10_left
+hold right 1.2
+wait 2.5
+shot cpu_11_right
+hold left 0.6
+keydown down
+wait 1.2
+keyup down
+wait 2.5
+shot cpu_12_back

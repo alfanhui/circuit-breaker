@@ -3,7 +3,7 @@
 
 #include "game/drone.h"
 
-// Builds the drone's model, once, at start-up
+// Builds the watchdog's model (a timer), once, at start-up
 void drone_draw_init(void);
 
 // Before the city's drawn, each frame on foot in the city: the roofs the nearest drone's scan line

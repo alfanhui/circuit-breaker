@@ -1,0 +1,8 @@
+# The handover from jo's logo to the game, every frame recorded (main.c, screen_on): from the
+# logo's end through the black of the loading to the opening flight. tests/e2e/first_frames.py
+# reads the first frames shown after the black: the flight's view with its readout, never the
+# floor from VDP2's default camera (zoomed out, no text)
+record
+wait 14
+wait_boot
+wait 1

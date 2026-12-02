@@ -99,7 +99,9 @@ void city_tower_corners(const corridor *c, const city_tower *t, world_point *a, 
 #define CITY_PICKUP_HALF 300  // the pickup: a box 600 square, hung under the disc over the hub
 #define CITY_PICKUP_BOTTOM 3300
 #define CITY_PICKUP_TOP 3650
-#define CITY_LIFT_TOP (CITY_PICKUP_BOTTOM - 110) // where the lift stops: your eye 75 under the pickup
+// Where the lift stops: level with the pickup's underside, the floor of the CD block's room inside
+// it (game/cd_room.h). Until 2026-11-25, 110 under it: your eye 75 under the hatch, the room not built
+#define CITY_LIFT_TOP CITY_PICKUP_BOTTOM
 #define CITY_LIFT_PAD 60 // half the pad's width
 
 // A point from the middle of the hub's roof (out and across from it), for a corridor behind

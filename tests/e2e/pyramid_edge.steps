@@ -1,0 +1,80 @@
+# The pyramid from the city's edge (the user, 2026-11-29: from 0029_0000 "pyramid ... is half loaded, with
+# left and right sides of the pyramid aren't loaded ... Fix the popping too as you walk on the edge of the
+# city"). Booted on 0900, turned a little at a time all the way round, then walking along the edge
+boot_at 0900
+wait_up
+wait 1.5
+shot py_00
+hold left 0.2
+wait 0.2
+shot py_01
+hold left 0.2
+wait 0.2
+shot py_02
+hold left 0.2
+wait 0.2
+shot py_03
+hold left 0.2
+wait 0.2
+shot py_04
+hold left 0.2
+wait 0.2
+shot py_05
+hold left 0.2
+wait 0.2
+shot py_06
+hold left 0.2
+wait 0.2
+shot py_07
+hold left 0.2
+wait 0.2
+shot py_08
+hold left 0.2
+wait 0.2
+shot py_09
+hold left 0.2
+wait 0.2
+shot py_10
+hold left 0.2
+wait 0.2
+shot py_11
+hold left 0.2
+wait 0.2
+shot py_12
+hold left 0.2
+wait 0.2
+shot py_13
+hold left 0.2
+wait 0.2
+shot py_14
+hold left 0.2
+wait 0.2
+shot py_15
+hold left 0.2
+wait 0.2
+keydown up
+wait 0.25
+shot py_16
+wait 0.25
+shot py_17
+wait 0.25
+shot py_18
+wait 0.25
+shot py_19
+wait 0.25
+shot py_20
+wait 0.25
+shot py_21
+wait 0.25
+shot py_22
+wait 0.25
+shot py_23
+wait 0.25
+shot py_24
+wait 0.25
+shot py_25
+wait 0.25
+shot py_26
+wait 0.25
+shot py_27
+keyup up

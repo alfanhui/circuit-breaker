@@ -1,6 +1,9 @@
 #ifndef __INPUT_H__
 #define __INPUT_H__
 
+#include "game/warp.h"
+#include "game/landing.h"
+#include "game/kept.h"
 #include <jo/jo.h>
 #include "utils/low_level_input.h"
 #include "game/body.h"
@@ -38,6 +41,13 @@ extern int solid_trail_count;
 // The watchdogs' drones over the city (game/drone.h), from when you're up on foot: drone_draw.c
 // draws them
 #include "game/city.h" // (and game/drone.h)
+#include "game/cd_room.h" // the CD block's control room
+#include "game/tube_light.h" // its strip lights
+#include "game/cd_panel.h"	 // its control panel
+#include "game/cd_puzzle.h"	 // and its puzzle
+#include "game/cd_window.h"	 // and its window
+#include "game/cd_manual.h"	 // and the manual on its floor
+#include "game/cd_bit.h"	 // and bit, its helper
 #include "game/seen_glow.h"
 #if CITY_WATCHDOG
 extern drone watchdogs[CITY_WATCHDOGS];
@@ -87,6 +97,39 @@ int foot_feet_height(void);
 // you. false: nowhere yet
 bool foot_cd_hub(int *side, int *wall, int *middle, bool *in_lift);
 bool foot_body_state(body_state *s, int *yaw, int *feet); // your body: input.c has what
+// Up the CD block's lift, in its control room (game/cd_room.h): the room, else JO_NULL (in the city).
+// And whether you're stood on its pad, where A takes you back down: the HUD's "A: down"
+const cd_room *foot_cd_room(void);
+// Its strip lights this frame (game/tube_light.h): dark till you're up, then they flicker on
+const tube_lights *foot_cd_room_lights(void);
+// Its control panel (game/cd_panel.h), JO_NULL until you've first been up; and whether you're stood
+// at it now (the panel's cursor shown, its readout)
+const cd_panel *foot_cd_panel(void);
+// And what its window and readout show (game/cd_window.h): JO_NULL as the panel
+const cd_window *foot_cd_window(void);
+// Bit, the CD block's helper (game/cd_bit.h): JO_NULL before the room's first visit
+// Whether the CD block's puzzle is solved (the disc mended: level_cd_mended)
+bool foot_cd_solved(void);
+const cd_bit *foot_cd_bit(void);
+bool foot_at_panel(void);
+// The manual on its floor (game/cd_manual.h): JO_NULL as the panel. And whether it's in your reach
+// now (lying there: its clip pulses, level.c)
+const cd_manual *foot_cd_manual(void);
+bool foot_cd_manual_in_reach(void);
+int foot_cd_lift_height(void); // its pad's height now (the room draws it, rising into the hatch)
+// Stood on its pad up there, A would send the lift down: the post's button shows it (level.c)
+bool foot_cd_room_prompt(void);
+// The city's being loaded again (A on the pad, up there): the lift waits for it
+bool foot_city_loading(void);
+// On the data bus's ride (game/warp.h): it, for main.c to draw instead of the world; JO_NULL off it
+const warp *foot_bus_ride(void);
+// Off the bus, arriving (game/landing.h): your body's eye this far ahead of the camera's (whole
+// units) and its glow (0 to 256, level_body_arrival). true while the camera's behind you, outside
+// your head (draw the head); 0, 0, 256 and false once it's over
+bool foot_landing_outside(int *ahead_x, int *ahead_y, int *glow);
+// In Backup RAM's kept state (game/kept.h): the place, his form's time (fields since you came in)
+// and the rain; JO_NULL anywhere else
+const kept *foot_kept(int *fields, const kept_rain **rain);
 
 // The benchmark's run (BENCH in features.h, game/bench.h): which view it's at and what each cost,
 // for main.c to show

@@ -34,23 +34,20 @@
 #include "src/scene_memory.h"
 #include "src/sound.h"
 #include "src/drone_draw.h"
+#include "src/warp_draw.h"
+#include "src/kept_draw.h" // the data bus's ride
+#include "src/cd_bit_draw.h"
 #include "src/slave_draw.h"
 #include "src/game/intro_flight.h"
 #include "src/game/landmarks.h"
 #include "src/game/board.h"
 #include "src/game/arrival_flight.h"
 #include "src/game/draw_budget.h" // what a frame leaves out when VDP1 is short (SG-8)
-#include "src/features.h" // the build's switches: SHOW_SKY, FLOOR_FOG, CYCLE_SHAPE ...
+#include "src/features.h" // the build's switches: SHOW_SKY, FLOOR_FOG, WALL_TRAIL_FOG ...
 #include "src/game/settings.h" // the pause menu's: the ones that can change while playing
 
 // What this frame leaves out when VDP1 couldn't finish the one before (game/draw_budget.h, SG-8)
 static draw_budget budget = {0, 0, BUDGET_HOLD_FRAMES, -1};
-
-// The cycle's shape now (CYCLE_RIBBON ... CYCLE_LINKED): the pause menu's, CYCLE_SHAPE at boot
-static inline int cycle_shape(void)
-{
-	return settings_value(&game_settings, SETTING_CYCLE_SHAPE);
-}
 
 // The floor is VDP2's rotating background, one FLOOR.TGA tile repeated forever (made by tools/make_floor.py).
 // Scaling the plane packs FLOOR_TEXELS into FLOOR_TILE_UNITS of world: ~2 texels per unit, so blocks
@@ -175,17 +172,17 @@ static int burst_y;
 static trail_occluders occluders;
 
 //Third person
-// A cycle: one model for every rider (load_player_model has its shape), 10 points and 5 polygons
+// A cycle: one model for every rider (load_player_model): a token, 6 points and 8 faces, and the
+// ribbon joining it to its trail, 10 points and 4 strips
 #define PLAYER_COLOUR JO_COLOR_RGB(0, 220, 255) // the player's trail, and cycle
 // A quarter turn for the model, as jo's matrix turns it (0x4000 is a quarter of 0x10000). Its sign
 // is which way round a heading goes: east is -x (game/world.h)
 #define RIBBON_QUARTER_TURN (-0x4000)
-#define RIBBON_PARTS 4					// the twist's strips
-#define RIBBON_EDGE RIBBON_PARTS		// then the leading edge's line
+#define RIBBON_PARTS 4 // the twist's strips
 #define RIBBON_POINTS ((RIBBON_PARTS + 1) * 2)
 static jo_pos3D_fixed ribbon_points[RIBBON_POINTS];
-static jo_3d_polygon ribbon_polygons[RIBBON_PARTS + 1];
-static jo_3d_polygon_attribute ribbon_attributes[RIBBON_PARTS + 1];
+static jo_3d_polygon ribbon_polygons[RIBBON_PARTS];
+static jo_3d_polygon_attribute ribbon_attributes[RIBBON_PARTS];
 static jo_3d_mesh ribbon;
 // The token: 6 points (its foot, four round the middle, its top), 8 three-cornered faces
 #define TOKEN_POINTS 6
@@ -194,13 +191,6 @@ static jo_pos3D_fixed token_points[TOKEN_POINTS];
 static jo_3d_polygon token_polygons[TOKEN_FACES];
 static jo_3d_polygon_attribute token_attributes[TOKEN_FACES];
 static jo_3d_mesh token;
-// The cursor: a slab leaning forwards, 8 points, 5 faces (no underside)
-#define CURSOR_POINTS 8
-#define CURSOR_FACES 5
-static jo_pos3D_fixed cursor_points[CURSOR_POINTS];
-static jo_3d_polygon cursor_polygons[CURSOR_FACES];
-static jo_3d_polygon_attribute cursor_attributes[CURSOR_FACES];
-static jo_3d_mesh cursor_block;
 
 void initCamera(jo_camera *curCam)
 {
@@ -246,7 +236,9 @@ void initCamera(jo_camera *curCam)
  *                                        is the rest; low cpu with low fps is VDP1 (docs/CULLING.md)
  * show: false clears it (the prologue's spectator view, a "main menu", shows none)
  */
-#define DEBUG_LINES 10 // rows 0 to 9 (mwait sidle is on row 8, VDP1's pixels on 9)
+// rows 0 to 11 (mwait sidle is on row 8, VDP1's pixels on 9, the screen wall on 10, the heap on 11).
+// Was 10: rows 10 and 11 stayed on screen with the debug text off, the "sw-" left over at the panel
+#define DEBUG_LINES 12
 #define DEBUG_BLANK "                                        " // a whole row: 40 characters
 
 void debug_3d(bool show)
@@ -281,7 +273,8 @@ void debug_3d(bool show)
 	else
 		jo_printf(0, 2, "%s %d %d %c boost %d     ", first_person ? "1ST" : "ISO", player1.bike.position.x,
 				  player1.bike.position.y, compass[player1.bike.heading], player1.bike.gauge);
-	jo_printf(0, 3, "spd %d arena %d%s%s%s%s     ", cycle_cruise_speed(), 2 * arena_half(),
+	// (7 spaces at the end: when " NOTERM" goes, they cover it; 5 left "RM" behind)
+	jo_printf(0, 3, "spd %d arena %d%s%s%s%s       ", cycle_cruise_speed(), 2 * arena_half(),
 			  settings_on(&game_settings, SETTING_NO_TERMINATION) ? " NOTERM" : "", player1.bike.bounded ? "" : " GHOST",
 			  view_linear_turn ? " LIN" : "", debug_slow_motion ? " SLOW" : "");
 	jo_printf(0, 4, "bot %d %d %c boost %d rnd %d.%d %c     ", bots[0].bike.position.x, bots[0].bike.position.y,
@@ -322,6 +315,20 @@ void debug_3d(bool show)
 		jo_printf(0, 10, "sw%-5d", level_screen_wall);
 	else
 		jo_printf(0, 10, "sw-    ");
+	// And the sprites jo has, against its JO_MAX_SPRITE (255), and their share of VDP1's memory
+	jo_printf(8, 10, "spr%d %d%%  ", jo_sprite_count(), jo_sprite_usage_percent());
+	/*
+	 * The heap (row 11): jo's use of it, and where the city's drawing memory and the CD block
+	 * room's are (level.h: up there the city's freed, "c-"; back down it should be where it was),
+	 * and their sizes in KB once. A 0x002... address is Low Work RAM: half as quick to read
+	 */
+	{
+		level_memory r;
+
+		level_memory_report(&r);
+		jo_printf(0, 11, "mem%d%% c%x s%x r%x %dK/%dK           ", jo_memory_usage_percent(), (unsigned)r.city,
+				  (unsigned)r.city_slave, (unsigned)r.room, r.city_bytes >> 10, r.room_bytes >> 10);
+	}
 	// Where you are in the city: the page you stand on in Low Work RAM (city.h; the plan,
 	// ram_banks_plan.svg), to name where a frame was slow. (foot_tower_address is the short code
 	// the films' boot_at takes: row << 8 | column << 4)
@@ -355,7 +362,7 @@ static void debug_flight(void)
 
 	if (arriving >= 0)
 		frame = arriving;
-	if (frame < 0 || !settings_on(&game_settings, SETTING_FLIGHT_TEXT))
+	if (frame < 0 || !settings_on(&game_settings, SETTING_DEBUG_TEXT))
 	{
 		if (shown)
 		{
@@ -406,11 +413,17 @@ void draw_hud(void)
 	jo_3d_pop_matrix();
 }
 
-// The screens that make up the game: NBG0 (text), NBG1 (jo's bitmap layer) and RBG0 (the floor
-// and sky). The terminal screen shows only NBG0: with no polygons sent to VDP1 either, the
-// screen is black but for the text. RBG0 is off, and NBG1 is left out too: hidden behind the floor in play, it holds leftover data that
-// showed as stripes
-#define GAME_SCREENS (JO_NBG0_SCREEN | JO_NBG1_SCREEN | JO_RBG0_SCREEN)
+// The screens that make up the game: NBG0 (text) and RBG0 (the floor and sky). The terminal
+// screen shows only NBG0: with no polygons sent to VDP1 either, the screen is black but for the
+// text.
+// NBG1 (jo's bitmap layer) is never shown: the game draws nothing on it. Since jo-engine's
+// 2026-11 master, jo sets NBG1 up only when something first draws in it, so turned on here it was a
+// screen with no map at all: VDP2 reads its pattern names from address 0 (bank A0). Hidden behind
+// the floor it did no harm, but the CD room's tube glows hide the floor and put their own map in
+// bank B0, and maps read from A0 and B0 at once show nothing but character 0 on a console. jo's
+// debug check stopped the game with "VDP2 maps in A0 and B0" on the lift up (but only after the
+// intro's terminal, the one place that turns these screens on: the films boot past it)
+#define GAME_SCREENS (JO_NBG0_SCREEN | JO_RBG0_SCREEN)
 #define TERMINAL_SCREENS JO_NBG0_SCREEN
 #define TERMINAL_X 1 // text position, in characters from the top left
 #define TERMINAL_Y 2
@@ -480,6 +493,80 @@ static void draw_code(int count)
 			break; // this line's not finished: nothing typed below it yet
 	}
 	jo_set_printf_color_index(JO_COLOR_INDEX_White); // back to white for the debug readout
+}
+
+/*
+ * The data bus's ride (input.c, foot_bus_ride; warp_draw.h): its streaks on black, the floor and
+ * the sky off (as the terminal turns them off), on again after. Returns false (drawing nothing)
+ * when you're not on it
+ */
+static bool draw_bus_ride(void)
+{
+	static bool showing = false;
+	const warp *ride = foot_bus_ride();
+
+	if (ride == JO_NULL)
+	{
+		if (showing)
+		{
+			jo_clear_screen(); // anything printed over the ride
+			jo_set_displayed_screens(GAME_SCREENS);
+			showing = false;
+		}
+		return false;
+	}
+	if (!showing)
+	{
+		// The text layer cleared (the pause menu stayed over the ride: it's printed only where the
+		// world's drawn) and the only layer on: the debug readout's
+		jo_clear_screen();
+		jo_set_displayed_screens(TERMINAL_SCREENS);
+		showing = true;
+	}
+	warp_draw(ride);
+	debug_3d(settings_on(&game_settings, SETTING_DEBUG_TEXT)); // what the ride costs, on the readout
+	return true;
+}
+
+/*
+ * Backup RAM's kept state (input.c, foot_kept; kept_draw.h): Zhou Xuefeng under his light in the
+ * rain, on black. VDP2's floor and sky off (as on the data bus): the dark round him is nothing at
+ * all. Returns false (drawing nothing) anywhere else
+ */
+static void draw_pause_menu(bool paused); // (below)
+
+static bool draw_kept(void)
+{
+	static bool showing = false;
+	int fields;
+	const kept_rain *rain;
+	const kept *k = foot_kept(&fields, &rain);
+
+	if (k == JO_NULL)
+	{
+		if (showing)
+		{
+			jo_clear_screen();
+			jo_set_displayed_screens(GAME_SCREENS);
+			showing = false;
+		}
+		return false;
+	}
+	if (!showing)
+	{
+		jo_clear_screen();
+		jo_set_displayed_screens(TERMINAL_SCREENS);
+		showing = true;
+	}
+	jo_3d_camera_look_at(&cam);
+	view_push_world_matrix();
+	kept_draw(k, rain, fields);
+	jo_3d_pop_matrix();
+	debug_3d(settings_on(&game_settings, SETTING_DEBUG_TEXT));
+	// The pause menu: "Jump to" is the only way out of here for now (it was drawn only on the
+	// world's path, which this one skips: paused, there was nothing on the screen. kept_round.steps)
+	draw_pause_menu(debug_camera && pause_menu_up);
+	return true;
 }
 
 // Green terminal text typed out on black, behind a block cursor. Called every frame; returns
@@ -577,7 +664,7 @@ static void set_floor_colours(int colours)
 		const unsigned int step = board_frames >> BOARD_STEP_SHIFT;
 		const bool new_step = (board_frames & (BOARD_STEP_FRAMES - 1)) == 0;
 
-		++board_frames;
+		board_frames += (unsigned)jo_core_get_framerate(); // (fields: the same pace at 30 fps; a step's a power of 2, so still hit)
 		if (now != FLOOR_BOARD || new_step)
 			board_palette(floor_pal.data, step);
 		now = colours;
@@ -647,8 +734,8 @@ static void draw_breach_bands(void)
  * The pause menu (START; game/settings.h), on the text layer below the status line, in the
  * terminal's green:
  *                 PAUSED
- *       > Debug text .......... on
- *         Flight text ......... on
+ *       > Jump to ........... stay
+ *         Debug text .......... on
  *         ...
  *        L next   R change   START play
  * The text layer keeps what's printed, so it's printed only when it's opened or a switch or the
@@ -848,6 +935,10 @@ void draw_3d(void)
 	jo_3d_set_wireframe(settings_on(&game_settings, SETTING_WIREFRAME));
 	apply_breach_glitch();
 	apply_seen_glow();
+	// The CD block room's tube glows (level.h) hide the rotating floor while they're on: off every
+	// frame you're not up there, before anything's drawn (on again in the room's branch below)
+	if (foot_cd_room() == JO_NULL)
+		level_cd_room_glows_off();
 	set_floor_colours(view_is_on_foot()					 ? (level_in_city() ? FLOOR_BOARD : FLOOR_BLACK)
 					  : arena_breach.phase != BREACH_NONE ? FLOOR_WHITE
 														  : FLOOR_AS_LOADED);
@@ -857,6 +948,18 @@ void draw_3d(void)
 	// Terminated (or the designed crash's reset, outside): only the terminal text. The world
 	// isn't drawn at all
 	if (draw_terminal())
+	{
+		perf_frame_end();
+		return;
+	}
+	// On the data bus's ride (game/warp.h): only its streaks, on black. The world isn't drawn
+	if (draw_bus_ride())
+	{
+		perf_frame_end();
+		return;
+	}
+	// In Backup RAM's kept state: only it (the city's unloaded)
+	if (draw_kept())
 	{
 		perf_frame_end();
 		return;
@@ -948,25 +1051,47 @@ void draw_3d(void)
 		{
 			level_view_begin(arena_corridor, debug_camera); // the planes everything on foot is cut to
 			level_screen_wall_limit(); // SG-9: before anything's drawn (the slave starts at once)
-			// The roofs the nearest watchdog's scan lights, coloured as the city's drawn (drone_draw.h)
-#if CITY_WATCHDOG
-			if (view_is_on_foot() && level_in_city())
-				drone_draw_prepare(watchdogs, CITY_WATCHDOGS, watchdog_boxes, CITY_TOWERS);
-			else
-#endif
+			// Up the CD block's lift, in its control room (game/cd_room.h): the room, and nothing of the
+			// city (its floor, boxes, towers, the arena's pyramid, the sky, the watchdogs: unloaded)
+			if (foot_cd_room() != JO_NULL)
+			{
 				level_scan_set(JO_NULL, 0, 0);
-			draw_corridor_floor(arena_corridor, clip);
-			perf_part_add(PERF_FLOOR, floor_frc);
-			floor_frc = jo_time_get_frc();
-			draw_corridor_boxes(arena_corridor, clip);
-			perf_part_add(PERF_TOPS, floor_frc);
+				// (The manual's on the floor unless you're holding it: there from the first ride up too)
+				const cd_manual *manual = foot_cd_manual();
+
+				// The tubes' glow (before the room: with CD_ROOM_GLOW_BAR its cells could be a slave's job)
+				level_cd_room_glows(foot_cd_room(), foot_cd_room_lights()->level);
+				level_cd_room_draw(foot_cd_room(), foot_cd_lift_height(), foot_cd_room_lights()->level, foot_cd_panel(),
+								   foot_at_panel(), foot_city_loading() ? 2 : foot_cd_room_prompt() ? 1 : 0, foot_cd_window(),
+								   manual != JO_NULL && manual->held ? 0 : foot_cd_manual_in_reach() ? 2 : 1);
+				// Bit, by your shoulder (nothing while it's off, nor while you're reading the manual: it
+				// sat over the page's corner)
+				if (foot_cd_bit() != JO_NULL && (manual == JO_NULL || !manual->held))
+					cd_bit_draw(foot_cd_bit());
+				perf_part_add(PERF_TOPS, floor_frc);
+			}
+			else
+			{
+				// The roofs the nearest watchdog's scan lights, coloured as the city's drawn (drone_draw.h)
+#if CITY_WATCHDOG
+				if (view_is_on_foot() && level_in_city())
+					drone_draw_prepare(watchdogs, CITY_WATCHDOGS, watchdog_boxes, CITY_TOWERS);
+				else
+#endif
+					level_scan_set(JO_NULL, 0, 0);
+				draw_corridor_floor(arena_corridor, clip);
+				perf_part_add(PERF_FLOOR, floor_frc);
+				floor_frc = jo_time_get_frc();
+				draw_corridor_boxes(arena_corridor, clip);
+				perf_part_add(PERF_TOPS, floor_frc);
+			}
 			perf_px_mark(PX_WORLD); // (the slave's share comes in as PX_SLAVE, utils/perf.h)
 		}
 
 		// Spectating: no walls, so the arena seems to go on for ever (view.c). They rise out of the
 		// floor as the camera comes down into the cycle; meanwhile they're cut finer near the camera
-		// (its spot on the floor), not near the cycle
-		if (!spectating)
+		// (its spot on the floor), not near the cycle. (Not from the CD block's room: unloaded)
+		if (!spectating && foot_cd_room() == JO_NULL)
 		{
 			world_point wall_eye = player1.bike.position;
 
@@ -1071,8 +1196,8 @@ void draw_3d(void)
 				draw_cycle(bots[i].bike.position, bots[i].bike.heading, bot_trail_colours[i], true);
 	}
 	// The landmarks on the horizon and the CD block's disc over the city (level.h): in play and
-	// on foot, each from everywhere but its own place
-	if (!spectating)
+	// on foot, each from everywhere but its own place. Not from inside the CD block's room
+	if (!spectating && foot_cd_room() == JO_NULL)
 	{
 		static unsigned int sky_frame = 0;
 		int side, wall, middle;
@@ -1084,8 +1209,10 @@ void draw_3d(void)
 		// the sky's drawn: the sky's ring cut works on a copy of the view (level.c, landmark_view).
 		// (It waited for the slave here until 2026-11-24: ~16% of the master's frame in the bank's
 		// middle, once the slave had three blocks in four)
+		level_cd_mended(foot_cd_solved()); // (the disc: red sectors flashing till it's solved)
 		if (foot_cd_hub(&side, &wall, &middle, &in_lift))
-			level_sky_draw(side, wall, middle, sky_frame++, view_is_on_foot() ? PLACE_WORK_RAM : PLACE_ARENA, in_lift,
+			level_sky_draw(side, wall, middle, (sky_frame += (unsigned)jo_core_get_framerate()), // (fields: the same pace at 30 fps)
+						   view_is_on_foot() ? PLACE_WORK_RAM : PLACE_ARENA, in_lift,
 						   draw_budget_allows(&budget, BUDGET_LANDMARKS));
 		perf_px_mark(PX_SKY);
 		// The watchdogs' drones and their beams (drone_draw.h): out in the city only. From inside the
@@ -1112,9 +1239,18 @@ void draw_3d(void)
 
 		if (!spectating && foot_body_state(&doing, &yaw, &feet))
 		{
-			if (!had_body)
-				body_init(&player_body); // a new one: its first pose is where it is, not eased to
+			int ahead_x, ahead_y, glow;
+			// Off the data bus, arriving (input.c): the camera behind you, the body ahead of it
+			const bool from_behind = foot_landing_outside(&ahead_x, &ahead_y, &glow);
+			static bool arriving = false;
+
+			// A new body, or the arrival's first frame: its first pose is where it is, not eased to
+			// (it'd come from where it was before the ride)
+			if (!had_body || (glow < 256 && !arriving))
+				body_init(&player_body);
+			arriving = glow < 256;
 			had_body = true;
+			level_body_arrival(ahead_x, ahead_y, glow, from_behind);
 			level_body_set(&player_body, &doing, yaw, feet);
 			level_body_draw(true);
 			perf_px_mark(PX_BODY);
@@ -1153,6 +1289,9 @@ void draw_3d(void)
 		}
 	}
 	jo_3d_pop_matrix();
+	// The CD block room's manual, held up to read (level.h): over the view. Every frame, so its
+	// sprite's given back once it's put down (or you're out of the room)
+	level_cd_manual_draw(!spectating && foot_cd_room() != JO_NULL ? foot_cd_manual() : JO_NULL);
 
 	draw_loop_break();
 	// Spectating, you're only watching: no HUD (the gauge, the radar and the status line), nor
@@ -1192,6 +1331,12 @@ void draw_3d(void)
 		if (!debug_camera && foot_target_on_screen(&x, &y))
 			hud_draw_lock(x, y); // the head's lock (game/target.h)
 	}
+	/*
+	 * No prompts in the CD block's room (the user, 2026-11-25: they "mean that its not intuitive ...
+	 * rather than breaking 4th wall"): the room shows what's live itself (level.c: the post's button
+	 * pulses as you stand by it, flickers while the city loads; the panel's cursor). Text the puzzle
+	 * needs will be on a display built into the room
+	 */
 	draw_status(false);
 	draw_breach_bands();
 	debug_3d(settings_on(&game_settings, SETTING_DEBUG_TEXT));
@@ -1203,34 +1348,16 @@ void draw_3d(void)
 
 /*
  * A cycle isn't a vehicle: it's a CPU process (docs/STORY.md), and it's what writes its trail. So
- * it's a signal: a ribbon of light that leads with a horizontal edge as wide as the cycle (what
- * hits a wall is what you see) and twists a quarter turn along its length into the upright edge
- * its trail starts from. The leading edge rises and falls as it rides, a wave: it goes by how far
- * the cycle's ridden, so it's quicker the faster you go, still when you stop, and level, a flat
- * line, once the process is terminated. (A white square pulse stepping along the edge was tried
- * first: it read as something stuck on. The cube before it was a placeholder; other shapes are in
- * docs/BACKLOG.md.)
+ * it's a token, a packet of data: a diamond spinning on its point as it rides, joined to the trail
+ * it writes by a ribbon of light that twists a quarter turn, from level inside the token to the
+ * trail's upright edge. (Settled on 2026-11-29 from four on trial: a ribbon alone with a waving
+ * leading edge, the token alone, a terminal's blinking block cursor, and this. The user: "Remove
+ * option to change cycle and watchdog models". The others are in git, before that date.)
  *
- * The shape, in its own space (the cycle's place on the floor at the origin, facing -y, as heading
- * north): five cross-sections from the front (y = -PLAYER_HALF) to the back (+PLAYER_HALF), each a
- * line through (0, y, TRAIL_HEIGHT / 2), turned 0, 22.5, 45, 67.5 and 90 degrees from level and a
- * little longer each time (the width at the front, the trail's height at the back). Four strips
- * join them.
- *
- * One model, built once here. Each rider is the same points moved and turned by the matrix
- * (draw_cycle): nothing's built per rider or per frame. Only what differs is written before a
- * draw: the five colours, and how high the front two cross-sections are (the wave)
+ * One model, built once here (load_player_model). Each rider is the same points moved and turned by
+ * the matrix (draw_cycle): nothing's built per rider or per frame. Only the colours are written
+ * before a draw
  */
-#define RIBBON_MIDDLE (TRAIL_HEIGHT / 2)
-// The wave: the leading edge's height above (or below) the middle, a sine of 16 steps, one step
-// for every 16 units ridden: a whole rise and fall every 256, about 1.5 a second at cruise and 3
-// at a full boost (every 64 was a flutter, every 128 still looked funny: 2026-11-11). +-12 of
-// the trail's 60. The next cross-section back moves half as far, so the twist stays smooth, and
-// the rest stay put: the back edge must meet the trail
-#define WAVE_STEPS 16
-#define WAVE_STEP_SHIFT 4
-#define RIBBON_SECOND_UP 9 // the second cross-section's ends: sin(22.5 degrees) x its half length, 26
-static const signed char wave[WAVE_STEPS] = {0, 5, 8, 11, 12, 11, 8, 5, 0, -5, -8, -11, -12, -11, -8, -5};
 
 /*
  * One flat, unlit polygon of a cycle's model: its four corners (a three-cornered face names its
@@ -1275,7 +1402,7 @@ static void cycle_point(jo_pos3D_fixed *p, int x, int y, int z)
  * It leans forwards as it rides (TOKEN_LEAN, about the foot): going somewhere
  */
 #define TOKEN_LEAN 0x0e00 // about 20 degrees (0x10000 a whole turn)
-// Where that lean puts the token's middle (CYCLE_LINKED's ribbon starts there): ahead of the
+// Where that lean puts the token's middle (the ribbon starts there): ahead of the
 // cycle's place, and up. And the ribbon's length from there back to the trail's start
 #define LINK_FRONT 10
 #define LINK_MIDDLE 28
@@ -1304,74 +1431,33 @@ static void load_token(void)
 	token.data.polygon_count = TOKEN_FACES;
 }
 
-/*
- * The cursor: a terminal's block cursor, the thing that writes. The trail is the line already
- * written, and the block at its head blinks white (draw_cycle), by distance ridden. A slab as wide
- * as the cycle and as tall as the trail, CURSOR_DEEP thick, sheared forwards: its top CURSOR_LEAN
- * ahead of its foot (about 20 degrees), italic, in a hurry. The lean is in the points, so it costs
- * nothing. No underside: nobody's below the floor
- */
-#define CURSOR_DEEP 16
-#define CURSOR_LEAN 22
-static void load_cursor(void)
-{
-	// Back and front, at the foot and at the top; left (-x) then right of each
-	for (int k = 0; k < 4; ++k)
-	{
-		const int y = (k & 1 ? -CURSOR_DEEP / 2 : CURSOR_DEEP / 2) - (k & 2 ? CURSOR_LEAN : 0);
-		const int z = k & 2 ? TRAIL_HEIGHT : 0;
-
-		cycle_point(&cursor_points[k * 2], -PLAYER_HALF, y, z);
-		cycle_point(&cursor_points[k * 2 + 1], PLAYER_HALF, y, z);
-	}
-	// 0 1: back foot, 2 3: front foot, 4 5: back top, 6 7: front top
-	cycle_polygon(&cursor_polygons[0], &cursor_attributes[0], 2, 3, 7, 6, JO_VDP1_POLYGON, JO_3D_SINGLE_PLANE); // front
-	cycle_polygon(&cursor_polygons[1], &cursor_attributes[1], 1, 0, 4, 5, JO_VDP1_POLYGON, JO_3D_SINGLE_PLANE); // back
-	cycle_polygon(&cursor_polygons[2], &cursor_attributes[2], 6, 7, 5, 4, JO_VDP1_POLYGON, JO_3D_SINGLE_PLANE); // top
-	cycle_polygon(&cursor_polygons[3], &cursor_attributes[3], 0, 2, 6, 4, JO_VDP1_POLYGON, JO_3D_SINGLE_PLANE); // left
-	cycle_polygon(&cursor_polygons[4], &cursor_attributes[4], 3, 1, 5, 7, JO_VDP1_POLYGON, JO_3D_SINGLE_PLANE); // right
-	cursor_block.data.points = cursor_points;
-	cursor_block.data.polygons = cursor_polygons;
-	cursor_block.data.attributes = cursor_attributes;
-	cursor_block.data.point_count = CURSOR_POINTS;
-	cursor_block.data.polygon_count = CURSOR_FACES;
-}
-
 void load_player_model(void)
 {
 	/*
-	 * CYCLE_LINKED: the token alone looked detached from its trail, so a ribbon joins them. It
-	 * doesn't move (no wave). The token leans forwards about its foot, so its middle isn't over
-	 * the cycle's place: it's LINK_FRONT ahead and a little lower (30 up the axis, leant 20
-	 * degrees: 30 sin = 10 ahead, 30 cos = 28 up). The ribbon starts there, level, inside the
-	 * token (narrower than the token's middle, so it comes out of it whichever way that's spun),
-	 * and twists and widens back to the upright edge the trail starts from
+	 * The ribbon: the token alone looked detached from its trail, so a ribbon joins them. It
+	 * doesn't move. The token leans forwards about its foot, so its middle isn't over the cycle's
+	 * place: it's LINK_FRONT ahead and a little lower (30 up the axis, leant 20 degrees: 30 sin = 10
+	 * ahead, 30 cos = 28 up). The ribbon starts there, level, inside the token (narrower than the
+	 * token's middle, so it comes out of it whichever way that's spun), and twists and widens back
+	 * to the upright edge the trail starts from.
+	 * In its own space (the cycle's place on the floor at the origin, facing -y, as heading north):
+	 * five cross-sections from the front to the back, each a line through the middle turned 0, 22.5,
+	 * 45, 67.5 and 90 degrees from level, a little longer each time. Four strips join them
 	 */
-	const bool linked = cycle_shape() == CYCLE_LINKED;
 	// Each cross-section's turn from level: cos and sin x1024 (0, 22.5, 45, 67.5, 90 degrees), and
-	// half its length: half the cycle's width at the front, half the trail's height at the back
+	// half its length: from inside the token to half the trail's height at the back
 	static const short turn[RIBBON_PARTS + 1][2] = {{1024, 0}, {946, 392}, {724, 724}, {392, 946}, {0, 1024}};
-	static const signed char half[RIBBON_PARTS + 1] = {PLAYER_HALF, 26, 28, 29, TRAIL_HEIGHT / 2};
-	static const signed char half_linked[RIBBON_PARTS + 1] = {16, 20, 25, 28, TRAIL_HEIGHT / 2};
+	static const signed char half[RIBBON_PARTS + 1] = {16, 20, 25, 28, TRAIL_HEIGHT / 2};
 
-	if (cycle_shape() == CYCLE_TOKEN || linked)
-		load_token();
-	if (cycle_shape() == CYCLE_TOKEN)
-		return;
-	if (cycle_shape() == CYCLE_CURSOR)
-	{
-		load_cursor();
-		return;
-	}
+	load_token();
 	for (int k = 0; k <= RIBBON_PARTS; ++k)
 	{
-		// From the front to the back, in quarters (RIBBON_PARTS is 4: a shift). Alone: the whole
-		// cycle's length. Linked: from the token's middle (LINK_FRONT ahead), 36 long
-		const int y = linked ? -LINK_FRONT + ((LINK_LENGTH * k) >> 2) : -PLAYER_HALF + ((2 * PLAYER_HALF * k) >> 2);
-		const int size = linked ? half_linked[k] : half[k];
-		// Linked: rising the 2 from the token's middle to the trail's as it goes back
-		const int middle = linked ? LINK_MIDDLE + (k >> 1) : RIBBON_MIDDLE;
-		const int across = (turn[k][0] * size) >> 10, up = (turn[k][1] * size) >> 10;
+		// From the token's middle (LINK_FRONT ahead) back to the trail, 36 long, in quarters
+		// (RIBBON_PARTS is 4: a shift)
+		const int y = -LINK_FRONT + ((LINK_LENGTH * k) >> 2);
+		// Rising the 2 from the token's middle to the trail's as it goes back
+		const int middle = LINK_MIDDLE + (k >> 1);
+		const int across = (turn[k][0] * half[k]) >> 10, up = (turn[k][1] * half[k]) >> 10;
 
 		for (int end = 0; end < 2; ++end)
 		{
@@ -1382,14 +1468,11 @@ void load_player_model(void)
 	}
 	for (int k = 0; k < RIBBON_PARTS; ++k)
 		cycle_polygon(&ribbon_polygons[k], &ribbon_attributes[k], k * 2, k * 2 + 1, k * 2 + 3, k * 2 + 2, JO_VDP1_POLYGON, JO_3D_DUAL_PLANE);
-	// The leading edge: a line of light along the front (a VDP1 line: its first two corners)
-	cycle_polygon(&ribbon_polygons[RIBBON_EDGE], &ribbon_attributes[RIBBON_EDGE], 0, 1, 1, 0, JO_VDP1_LINE, JO_3D_DUAL_PLANE);
 	ribbon.data.points = ribbon_points;
 	ribbon.data.polygons = ribbon_polygons;
 	ribbon.data.attributes = ribbon_attributes;
 	ribbon.data.point_count = RIBBON_POINTS;
-	// Linked: no line of light along the front (it's inside the token): just the four strips
-	ribbon.data.polygon_count = linked ? RIBBON_PARTS : RIBBON_PARTS + 1;
+	ribbon.data.polygon_count = RIBBON_PARTS;
 }
 
 // A rider's colour, a share of the way to white (0 .. 4 quarters): per channel, RGB555, no division
@@ -1403,85 +1486,41 @@ static jo_color lighter(jo_color colour, int quarters)
 
 /*
  * A cycle at position, facing heading (HEADING_NORTH ...), in its rider's colour (its trail's).
- * The model's turned and moved by the matrix; what's written here is only the colours (the front
- * strip nearly white, the back one the trail's own colour, so the ribbon runs into its trail) and
- * the wave: how high the leading edge is, by the position along the way it's going (no counter to
- * keep). running: false for a terminated process: a flat line, level
+ * The model's turned and moved by the matrix; what's written here is only the colours: the token's
+ * faces, and the ribbon's strips, lightest inside the token and the trail's own colour at the back,
+ * so it runs into its trail. running: false for a terminated process: no flash, no spin
  */
 void draw_cycle(world_point position, int heading, jo_color colour, bool running)
 {
-	const int along = heading == HEADING_NORTH || heading == HEADING_SOUTH ? position.y : position.x;
-	const int lift = running ? wave[(along >> WAVE_STEP_SHIFT) & (WAVE_STEPS - 1)] : 0;
-	// How far it's ridden, for the token's spin and the cursor's blink: x + y, which (unlike along)
-	// doesn't jump at a turn. It runs backwards heading two of the four ways: the spin's the other
-	// way round there, and nobody can tell
+	// How far it's ridden, for the token's spin: x + y, which doesn't jump at a turn (a terminated
+	// one isn't moving, so it's still). It runs backwards heading two of the four ways: the spin's
+	// the other way round there, and nobody can tell
 	const int ridden = position.x + position.y;
 
-	if (cycle_shape() == CYCLE_TOKEN || cycle_shape() == CYCLE_LINKED)
+	// The faces: a light and a deeper shade turn about, one upper face white (the flash that comes
+	// round). A terminated process has no flash
+	for (int k = 0; k < 4; ++k)
 	{
-		// The faces: a light and a deeper shade turn about, one upper face white (the flash that
-		// comes round). A terminated process has no flash (and doesn't spin: it isn't moving)
-		for (int k = 0; k < 4; ++k)
-		{
-			token_attributes[k].color = lighter(colour, k & 1 ? 1 : 2);
-			token_attributes[4 + k].color = lighter(colour, k & 1 ? 0 : 1);
-		}
-		if (running)
-			token_attributes[0].color = JO_COLOR_White;
-		jo_3d_push_matrix();
-		{
-			jo_3d_translate_matrix(position.x, position.y, 0);
-			angle_rotate_z((jo_angle)(heading * RIBBON_QUARTER_TURN));
-			if (cycle_shape() == CYCLE_LINKED)
-			{
-				// The ribbon from the token's middle back to the trail: turned with the cycle,
-				// but not leant or spun. Lightest inside the token, the trail's own colour behind
-				for (int k = 0; k < RIBBON_PARTS; ++k)
-					ribbon_attributes[k].color = lighter(colour, 2 - k < 0 ? 0 : 2 - k);
-				jo_3d_mesh_draw(&ribbon);
-			}
-			angle_rotate_x((jo_angle)TOKEN_LEAN); // forwards, about its foot
-			// A whole turn every 256 units ridden (a shift: 256 x 256 is the angle's 0x10000):
-			// about 1.5 a second at cruise
-			angle_rotate_z((jo_angle)(ridden << 8));
-			jo_3d_mesh_draw(&token);
-		}
-		jo_3d_pop_matrix();
-		return;
+		token_attributes[k].color = lighter(colour, k & 1 ? 1 : 2);
+		token_attributes[4 + k].color = lighter(colour, k & 1 ? 0 : 1);
 	}
-	if (cycle_shape() == CYCLE_CURSOR)
-	{
-		// The blink: white for 128 units ridden, the rider's colour for the next 128 (about 3 a
-		// second at cruise). The sides and top a shade apart so it reads as a block. Terminated:
-		// its colour, steady
-		const int lit = running && ((ridden >> 7) & 1) ? 2 : 0;
-
-		cursor_attributes[0].color = cursor_attributes[1].color = lit ? JO_COLOR_White : lighter(colour, 1);
-		cursor_attributes[2].color = lighter(colour, 2 + lit);
-		cursor_attributes[3].color = cursor_attributes[4].color = lighter(colour, lit);
-		jo_3d_push_matrix();
-		{
-			jo_3d_translate_matrix(position.x, position.y, 0);
-			angle_rotate_z((jo_angle)(heading * RIBBON_QUARTER_TURN));
-			jo_3d_mesh_draw(&cursor_block);
-		}
-		jo_3d_pop_matrix();
-		return;
-	}
+	if (running)
+		token_attributes[0].color = JO_COLOR_White;
 	for (int k = 0; k < RIBBON_PARTS; ++k)
 		ribbon_attributes[k].color = lighter(colour, 2 - k < 0 ? 0 : 2 - k);
-	ribbon_attributes[RIBBON_EDGE].color = JO_COLOR_White;
-	// The front cross-section (level: both ends at the middle's height) up or down by the wave
-	ribbon_points[0].z = ribbon_points[1].z = jo_int2fixed(RIBBON_MIDDLE + lift);
-	// The next one back (turned 22.5 degrees: its ends 10 below and above the middle) by half
-	ribbon_points[2].z = jo_int2fixed(RIBBON_MIDDLE - RIBBON_SECOND_UP + (lift >> 1));
-	ribbon_points[3].z = jo_int2fixed(RIBBON_MIDDLE + RIBBON_SECOND_UP + (lift >> 1));
 	jo_3d_push_matrix();
 	{
 		jo_3d_translate_matrix(position.x, position.y, 0);
 		// The model faces north; a quarter turn for each heading on from it
 		angle_rotate_z((jo_angle)(heading * RIBBON_QUARTER_TURN));
+		// The ribbon from the token's middle back to the trail: turned with the cycle, but not leant
+		// or spun
 		jo_3d_mesh_draw(&ribbon);
+		angle_rotate_x((jo_angle)TOKEN_LEAN); // forwards, about its foot
+		// A whole turn every 256 units ridden (a shift: 256 x 256 is the angle's 0x10000): about 1.5
+		// a second at cruise
+		angle_rotate_z((jo_angle)(ridden << 8));
+		jo_3d_mesh_draw(&token);
 	}
 	jo_3d_pop_matrix();
 }
@@ -1523,8 +1562,7 @@ void init_3d_planes(void)
 	// functions (view changes, the VBlank restart) return early until this has set it up
 	if (FLOOR_FOG)
 		floor_fade_init();
-
-	jo_core_tv_on();
+	// The screen stays off here: screen_on turns it on once the game's drawn its first frames
 }
 
 void load_textures(void)
@@ -1534,6 +1572,125 @@ void load_textures(void)
 	plane1_palette_id = image_pal.id; // my_tga_palette_handling made it a palette of its own
 	hud1_texture_id = jo_sprite_add_tga(JO_ROOT_DIR, "HUD.TGA", JO_COLOR_Black);		   // spirit 7
 }
+
+/*
+ * The screen on once the game's first frame is on it: the last of the frame's callbacks, until
+ * then. It used to come on at the end of init_3d_planes, before any frame: for a field or two the
+ * floor showed from VDP2's default camera ("zoomed out"), with no readout, then cut to the
+ * opening flight's view.
+ *
+ * Counting frames isn't enough (2 wasn't, in the user's Mednafen): jo keeps what a frame sets in
+ * VDP2 (the floor's camera, the text) and applies it at the VBlank where VDP1 shows that frame's
+ * picture (johannes-fetz/joengine#111), a frame or more after it's built, later when a frame is
+ * late. So this waits for that: jo numbers each frame it builds (its tag), and says which frame's
+ * VDP2 state is on the screen. The screen comes on when it's this game's first frame or a later
+ * one. Its tags count on from the logo film's frames, so compared with the first frame's own, as
+ * jo compares them (the difference's sign: they wrap).
+ *
+ * Both are jo internals (jo_engine/internal/: no public call says a frame's on the screen yet;
+ * docs/UPSTREAM_DRAFTS.md, docs/BACKLOG.md): declared here, one line each, rather than including
+ * jo's internal headers. And a cap: if no frame showed in SCREEN_ON_MAX_FRAMES, on anyway, a
+ * flash being better than a black screen
+ */
+unsigned int __jo_vdp1_frame_tag(void);			// the frame being built
+unsigned int __jo_vdp2_applied_frame_tag(void); // the last frame whose VDP2 state is applied
+#define SCREEN_ON_MAX_FRAMES 30
+static int screen_on_callback;
+static int screen_on_frames = 0;
+static unsigned int screen_on_first_tag;
+
+static void screen_on(void)
+{
+	if (screen_on_frames++ == 0)
+		screen_on_first_tag = __jo_vdp1_frame_tag(); // the game's first frame: draw_3d's just built it
+	if ((int)(__jo_vdp2_applied_frame_tag() - screen_on_first_tag) < 0 && screen_on_frames < SCREEN_ON_MAX_FRAMES)
+		return;
+	jo_core_tv_on();
+	jo_core_remove_callback(screen_on_callback); // (jo's list lets a callback take itself off)
+}
+
+/*
+ * Everything the game loads and sets up, then its callbacks: the frame's work from here on.
+ * Straight from jo_main, or after the start-up logo (logo_draw). The screen is off all the while
+ * (jo_core_init turned it off, or logo_draw); screen_on turns it on
+ */
+static void game_start(void)
+{
+	// The pause menu's switches as features.h starts them, before anything reads one
+	settings_init(&game_settings);
+
+	load_textures();
+
+	load_arena_textures();
+	hud_init();
+	sound_init();
+	// After the textures (it checks they leave room for its tables), before the walls and trails
+	// (they set their quads up for fog only if it's on)
+	if (WALL_TRAIL_FOG)
+		object_fog_init();
+	init_arena_walls();
+
+	load_player_model();
+	drone_draw_init(); // the watchdog's model (a timer)
+	cd_bit_draw_init(); // bit's model (the CD block's helper)
+	arena_trail_meshes_take(); // after the fog's on: the meshes set their quads up for it
+
+	init_3d_planes();
+	init_terminal(); // after every image palette, so its bank is one of its own
+	initCamera(&cam);
+	init_players();
+
+	// Enable low_level_input
+	jo_core_add_vblank_callback(operate_digital_pad1);
+	jo_core_add_vblank_callback(floor_fade_vblank); // restarts the per-row fog each frame
+	jo_core_add_callback(perf_frame_start);
+	jo_core_add_callback(gamepad_input);
+	jo_core_add_callback(draw_3d);
+	screen_on_callback = jo_core_add_callback(screen_on); // after draw_3d: once it's drawn
+}
+
+#if BOOT_LOGO
+/*
+ * The start-up logo: jo's own "made with Jo Engine" film (cd/JOLOGO_A.CPK, 4 s, 320 x 224 with its
+ * sound), before the game loads anything (makefile BOOT_LOGO). Only booting to the menu: on foot or
+ * the benchmark (features.h) is for working, and goes straight in.
+ *
+ * Before anything, as jo's video player frees every sprite when a film with a stop callback stops
+ * (jo_video_play: the game's would go too) and takes 64 KB of sound RAM while it plays, and its
+ * buffers (~280 KB) come from jo_malloc and go back at the stop. So the game loads after it.
+ *
+ * jo plays it from a callback of its own; this one draws its picture (a sprite, as jo's
+ * Samples/video does) and, the frame after the film's stopped, takes itself off and starts the game.
+ * Not from logo_stopped: jo calls that from inside the film's own callback, mid-stop
+ */
+static int logo_callback;
+static bool logo_over = false;
+
+static void logo_stopped(void)
+{
+	logo_over = true;
+}
+
+static void logo_draw(void)
+{
+	if (logo_over)
+	{
+		jo_core_remove_callback(logo_callback); // (jo's list lets a callback take itself off)
+		// The screen off while the game loads, as it is at boot without the logo (jo_core_init turns
+		// it off): on, the half-loaded textures showed for ~3 s. screen_on turns it on again
+		jo_core_tv_off();
+		game_start();
+		return;
+	}
+	// START or A skips it: the film stops at once (logo_stopped), the game starts next frame
+	if (jo_is_pad1_key_down(JO_KEY_START) || jo_is_pad1_key_down(JO_KEY_A))
+	{
+		jo_video_stop();
+		return;
+	}
+	jo_sprite_draw3D(jo_get_video_sprite(), 0, 0, 170); // the middle of the screen, as Samples/video
+}
+#endif
 
 void jo_main(void)
 {
@@ -1553,35 +1710,12 @@ void jo_main(void)
 	// VDP1's pixels by part on the debug line (utils/perf.h): only a profiler build counts them
 	jo_profile_count_pixels(true);
 	jo_set_tga_palette_handling(my_tga_palette_handling);
-	// The pause menu's switches as features.h starts them: first, as the cycle's model needs its shape
-	settings_init(&game_settings);
-
-	load_textures();
-
-	load_arena_textures();
-	hud_init();
-	sound_init();
-	// After the textures (it checks they leave room for its tables), before the walls and trails
-	// (they set their quads up for fog only if it's on)
-	if (WALL_TRAIL_FOG)
-		object_fog_init();
-	init_arena_walls();
-
-	load_player_model();
-	drone_draw_init(); // the watchdog's drone's model
-	arena_trail_meshes_take(); // after the fog's on: the meshes set their quads up for it
-
-	init_3d_planes();
-	init_terminal(); // after every image palette, so its bank is one of its own
-	initCamera(&cam);
-	init_players();
-
-	// Enable low_level_input
-	jo_core_add_vblank_callback(operate_digital_pad1);
-	jo_core_add_vblank_callback(floor_fade_vblank); // restarts the per-row fog each frame
-	jo_core_add_callback(perf_frame_start);
-	jo_core_add_callback(gamepad_input);
-	jo_core_add_callback(draw_3d);
+#if BOOT_LOGO
+	if (!BOOT_ON_FOOT && !BENCH && jo_video_open_file("JOLOGO_A.CPK") && jo_video_play(logo_stopped))
+		logo_callback = jo_core_add_callback(logo_draw);
+	else
+#endif
+		game_start();
 
 	jo_core_run();
 }

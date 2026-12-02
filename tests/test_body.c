@@ -463,6 +463,75 @@ static void a_side_step_ends_stood_even(void)
 	CHECK(b.joint[BODY_WRIST].z < b.joint[BODY_SHOULDER].z - U(20));
 }
 
+/*
+ * Off the data bus (game/landing.h): stood, pulled back, down on a knee, and up again, at the
+ * landing's eye heights: nothing stretches through any of it
+ */
+static void landing_never_stretches(void)
+{
+	static const int modes[] = {BODY_MOVING, BODY_PULLED, BODY_KNEEL, BODY_KNEEL, BODY_MOVING};
+	static const int eyes[] = {WALKER_EYE, WALKER_EYE, 60, 40, 50};
+	body b;
+
+	body_init(&b);
+	for (int m = 0; m < 5; ++m)
+		for (int frame = 0; frame < 40; ++frame)
+		{
+			const body_state s = doing(modes[m], U(eyes[m]), 0, 0);
+
+			body_update(&b, &s);
+			check_bones(&b);
+		}
+}
+
+// Pulled: both arms flung back behind the shoulders and out wide, the right leg dragged back
+static void pulled_flings_the_arms_back(void)
+{
+	const body_state s = doing(BODY_PULLED, STOOD, 0, 0);
+	body b;
+
+	body_init(&b);
+	for (int frame = 0; frame < 30; ++frame)
+		body_update(&b, &s);
+	check_bones(&b);
+	CHECK(b.joint[BODY_WRIST].y < b.joint[BODY_SHOULDER].y - U(6));
+	CHECK(b.joint[BODY_WRIST_R].y < b.joint[BODY_SHOULDER_R].y - U(6));
+	CHECK(b.joint[BODY_WRIST].x < b.joint[BODY_SHOULDER].x - U(6));
+	CHECK(b.joint[BODY_WRIST_R].x > b.joint[BODY_SHOULDER_R].x + U(6));
+	CHECK(b.joint[BODY_ANKLE_R].y < -U(8));
+}
+
+// Kneeling (at the landing's eye): the right knee on the ground, not under it; the left knee up,
+// its foot flat ahead; the right hand down near the floor
+static void kneeling_the_knee_is_on_the_ground(void)
+{
+	const body_state s = doing(BODY_KNEEL, U(40), 0, 0);
+	body b;
+
+	body_init(&b);
+	for (int frame = 0; frame < 30; ++frame)
+		body_update(&b, &s);
+	check_bones(&b);
+	CHECK(b.joint[BODY_KNEE_R].z >= 0 && b.joint[BODY_KNEE_R].z <= U(3));
+	CHECK(b.joint[BODY_KNEE].z > U(15)); // the left's up
+	CHECK_EQ(U(2), b.joint[BODY_ANKLE].z);
+	CHECK(b.joint[BODY_ANKLE].y > b.joint[BODY_PELVIS].y + U(12)); // ahead of the hips
+	CHECK(b.joint[BODY_ANKLE_R].y < b.joint[BODY_KNEE_R].y - U(10)); // the shin back along the floor
+	CHECK(b.joint[BODY_WRIST_R].z < U(14));
+	CHECK(b.joint[BODY_PELVIS].z >= U(BODY_KNEEL_HIP) - 2 && b.joint[BODY_PELVIS].z <= U(BODY_KNEEL_HIP) + 2);
+	/*
+	 * And you see it: looking down (view.c's LOOK_DOWN_ANGLE, 35 degrees; the screen's ~29 above
+	 * and below that), the left hand's between 6 and 64 degrees under the eye: tan 0.105 to 2.05
+	 */
+	{
+		const body_point hand = b.joint[BODY_FINGERS];
+		const int below = U(40) - hand.z;
+
+		CHECK(hand.y > 0);
+		CHECK(below * 1000 > 105 * hand.y && below * 1000 < 2050 * hand.y);
+	}
+}
+
 void run_body_tests(void)
 {
 	RUN(climbing_your_hands_take_the_edge);
@@ -478,4 +547,7 @@ void run_body_tests(void)
 	RUN(changes_ease);
 	RUN(side_stepping_shuffles_the_feet);
 	RUN(a_side_step_ends_stood_even);
+	RUN(landing_never_stretches);
+	RUN(pulled_flings_the_arms_back);
+	RUN(kneeling_the_knee_is_on_the_ground);
 }

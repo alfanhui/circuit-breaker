@@ -1,0 +1,63 @@
+# Backup RAM's kept state (game/kept.h, kept_draw.c): "Jump to" "Xuefeng" (the 12th place). Zhou
+# Xuefeng's form under his light, in the rain, watched from where you come in: a shot every three
+# seconds through his whole form (~43 s). Every frame's recorded
+record
+wait_boot
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+shot kept_00_menu
+press start
+wait 3.0
+shot kept_01
+wait 3.0
+shot kept_02
+wait 3.0
+shot kept_03
+wait 3.0
+shot kept_04
+wait 3.0
+shot kept_05
+wait 3.0
+shot kept_06
+wait 3.0
+shot kept_07
+wait 3.0
+shot kept_08
+wait 3.0
+shot kept_09
+wait 3.0
+shot kept_10
+wait 3.0
+shot kept_11
+wait 3.0
+shot kept_12
+wait 3.0
+shot kept_13
+wait 3.0
+shot kept_14
+wait 3.0
+shot kept_15

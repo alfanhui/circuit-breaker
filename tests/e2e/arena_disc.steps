@@ -1,0 +1,22 @@
+# The CD block's disc from the arena, the race's first seconds: not mended yet, so three sectors
+# flash red (2026-11-28, cd_disc.steps from below). In first person, the opening view, then a turn
+# each way, shots 0.15 s apart across a few flashes (16 frames a beat)
+wait_boot
+skip_prologue
+wait 1
+shot adisc_00
+wait 0.15
+shot adisc_01
+wait 0.15
+shot adisc_02
+press left
+wait 0.6
+shot adisc_03
+wait 0.15
+shot adisc_04
+press right
+press right
+wait 0.6
+shot adisc_05
+wait 0.15
+shot adisc_06

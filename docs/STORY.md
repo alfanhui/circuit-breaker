@@ -27,7 +27,8 @@ The prologue hides in plain sight, as the attract mode: the demo every arcade-st
 on its own before you press anything. A cycle runs the arena by itself, on the same route,
 forever. It's the loop.
 
-There's no title screen or main menu. The game opens face down on the floor, the grid filling
+There's no title screen or main menu (after jo-engine's own logo, a makefile switch: `BOOT_LOGO`).
+The prologue is the menu. The game opens face down on the floor, the grid filling
 the screen, as a cycle rides in and lays a trail across it: the first stroke of a message. The
 camera lifts its head off the floor and slowly picks up speed, rides along beside the cycle as
 it writes, and banks round, climbing, into a spectator's seat (`game/intro_flight.h`). You only
@@ -124,7 +125,10 @@ Each character is a real part of the Saturn.
 | **Shh** (the player) | The second SH-2. Hitachi's name for it shortens to SSH2, read aloud as "shh": the one kept quiet | Wakes up, finds a voice, fights its way out |
 | **The Watchdog** (the main enemy) | The SH-2's watchdog timer: hardware that resets anything that stops behaving | The enforcer of order, hunting you the whole way. Anything unexpected gets wiped. It can copy itself across the bus with DMA (the Saturn's hardware for copying memory at speed), like Agent Smith |
 | **The main CPU** (enemy, then friend) | The first SH-2, which did all the work | Runs the machine and hunts you at first. Towards the end it turns, and helps you out |
-| **The players who were here** | Save files in the backup RAM, kept alive by a battery that's slowly dying | Faint traces of the people who once played this console |
+| **The players who were here** | Old save files in the backup RAM, years since anyone played them | Faint traces of the people who once played this console |
+| **Zhou Xuefeng** (the martial artist) | A state kept in an old save, replaying for ever | A lone figure in Backup RAM, practising his forms in the rain under one light: our homage to the game that was meant for the Saturn (below). He fights you to stay remembered; beaten, his memory goes with you |
+| **The watchdog drones** | The Watchdog's copies, out in Work RAM | They ride the towers' faces between memory slots, sweeping a scan across one floor; seen too long, you're reset to your last checkpoint (WORK_RAM.md) |
+| **Bit** (the helper) | A single bit: yes or no, nothing in between | A companion you switch on at the CD block's panel. It says "yes" or "no" about what you're touching, always truthfully, but in its own time and with a stutter: help, and some comedy (CD_BLOCK.md) |
 
 ## What the hardware already says
 
@@ -158,7 +162,7 @@ each place sets its own.
 | A steady top speed | The clock rate |
 | Rivals racing you | The CPUs and the DMA compete for the same bus every cycle (bus arbitration) |
 
-## The vehicle: a spark
+## The vehicle: a spark (in the arena)
 
 The player is the signal itself: a bright arrowhead of charge riding the trace, with the trail
 behind it glowing like freshly laid copper. No bike, no rider. Once the world opens up, the
@@ -168,6 +172,20 @@ spark can change with each place.
 - It's bold geometry, cheap for VDP1 to draw.
 - The game is first person, so your own vehicle is mostly seen in the iso view and on your
   opponents. The cockpit HUD and the world matter more than the spark's model.
+
+## After the crash: a body
+
+On the cycle you were only energy. Thrown from it at the designed crash, you're a person: a figure
+of dark glass, its edges caught in cyan light. You see your hands thrown out as you go down, a hand
+lifted in front of your face as you lie there, your arms as you run and vault, and all of you in the
+mirror the crash left (WORK_RAM.md, "Your body"). One skeleton, drawn from wherever it's looked at:
+your own eyes, the mirror, and (off the data bus) from behind.
+
+- **Arriving somewhere new** (built 2026-11-30, `game/landing.h`): you see your body appear ahead
+  of you, are pulled into the back of its head, its limbs flung back, and drop onto one knee. Each
+  long trip through the machine ends that way: you're put back into yourself.
+- Places beyond can change it (`body_skin`: how it looks is apart from how it moves), as the spark
+  was meant to change with each place.
 
 ## The way out
 
@@ -182,66 +200,163 @@ comes from what that chip really does.
 | # | Place | What the chip really does | How it plays | What Shh learns |
 |---|---|---|---|---|
 | 1 | **The arena** | The loop the CPU was stuck in | Trail racing: the disguise. Ends with the designed crash | That it can choose |
-| 2 | **Work RAM** (the hub) | Two 1 MB banks: one slow, one fast | Free movement for the first time: no forced forward, no trail. Hide from and outrun the Watchdog. The slow bank drags you, the fast bank lets you fly. The other levels are on its horizon | Freedom |
-| 3 | **CD block** | Reads a spiral track off the spinning disc, sector by sector | Its a puzzle on realligning the laser to load sectors off the CD. Players will be based at a control panel and will flip, slide, push, push hold a number of switches to solve the puzzle. Features puzzle elements such as the water jug problem. Here we introduce the 'bit' helper, where turned on, will aid the player a bit - also provide a bit of comedy. | 'Loads' / unlocks the main areas of the city. |
-| 4 | **SCSP** | 32 sound voices, run by its own 68000 processor | A rhythm game: your moves play the music (the Rez connection) | Its voice |
-| 5 | **Backup RAM** | Save files, kept by a battery that's dying. When it dies, everything is wiped and the Saturn even forgets the date | An evacuation: the power fails area by area, like a battle royale's shrinking map, forcing you to move. Collect save files and they follow you as a tail, like the arena's trail, but now it's precious. Carry them to the memory cartridge before the dark reaches them. It can't hold them all: you choose who's kept | Somebody played here: there are people outside |
-| 6 | **VDP1** | Draws polygons in order, the last drawn on top, onto one frame while the other is shown | The trail becomes a tool: close a loop and the shape fills in, claiming the space (like *Qix*). The Watchdog cuts unfinished lines. Off the circuit board, turns are free: any angle, steered with the 3D Control Pad's analogue stick, because VDP1 draws shapes at any angle | How to be seen: being drawn |
-| 7 | **VDP2** | Endless scrolling and rotating background planes, stacked in layers | A high-speed run across vast planes that tilt and turn, dropping between stacked layers to dodge | How big the world is |
+| 2 | **Work RAM** (the hub) | Two 1 MB banks, Low and High, a data bus between them | On foot, first person, for the first time: a city of towers (a tower a 4 KB page), crossed by rooftops, drops and vaults. Stealth: the Watchdog's drones scan the floors; lifts are safe. Each other place's way in is a tower in it, by its real address. Low and High are joined by the data buses: a ride at the speed of light, the loading screen, and the arrival (WORK_RAM.md) | Freedom |
+| 3 | **CD block** | Reads a spiral track off the spinning disc, sector by sector | A puzzle in the laser's control room, at one panel: switches flipped, slid, pushed and held to bring the laser back into line and read the disc (a water-jug puzzle among them). Bit, the helper, first appears here (CD_BLOCK.md). Built | Where it is: the disc's read "loads" the city's unloaded sectors, the data buses to High Work RAM among them |
+| 4 | **SCSP** | 32 sound voices, run by its own 68000 processor | A rhythm section, and an epic one (decided: below): carried through the sound chip, you lock onto what comes at you and every lock and release plays on the beat, so your moves make the music | Its voice |
+| 5 | **Backup RAM** | Save files, kept for later: the states of games people stopped playing, years ago, still waiting to be picked up | Quiet, on foot, in the rain, among the old saves; at its heart, a lone martial artist performing his forms in silhouette, and a fight (proposed 2026-11-30, below). Our homage to *Shenmue*, the game first made for the Saturn | Somebody played here: there are people outside |
+| 6 | **VDP1** | Draws polygons in order, the last drawn on top, onto one frame while the other is shown | **Open** (the one place left to choose, 2026-11-30). The standing proposal: the trail becomes a tool: close a loop and the shape fills in, claiming the space (like *Qix*). The Watchdog cuts unfinished lines. Off the circuit board, turns are free: any angle, steered with the 3D Control Pad's analogue stick, because VDP1 draws shapes at any angle | How to be seen: being drawn |
+| 7 | **VDP2** | Endless scrolling and rotating background planes, stacked in layers | A race, fast and against rivals (proposed 2026-11-30, below): anti-gravity racing across vast planes that tilt and turn, the track on several layers at different heights, a few courses; your trail is back, short now, and it's a weapon: cut it across a rival's nose | How big the world is |
 | 8 | **Video output** | The signal to the TV | The finale: the main CPU turns and holds the Watchdog back, and you break through to the screen | That someone is watching |
 
 ### Why this order
 
-- **Freedom grows level by level.** The trail starts as a danger (the arena), disappears (Work
-  RAM), and comes back as a tool (VDP1). Movement goes from forced forward, to free, to full speed.
+- **Freedom grows level by level.** The trail starts as a danger to you (the arena), disappears
+  (Work RAM, on foot), and comes back turned outwards: a weapon against rivals (the VDP2 race), and
+  maybe a tool (VDP1). Movement goes from forced forward, to free on foot, to full speed.
+- **The kinds of game change, the controls stay honest.** Racing, stealth on foot, a puzzle at a
+  panel, rhythm, a fight among old saves, racing again: each is short and each is its own game, so none
+  overstays (CLAUDE.md: different kinds of play "without feeling too overwhelming"). One kind a
+  place, and a place that holds two (Backup RAM: a walk among old saves, then a fight) has them in
+  sequence, not at once.
 - **Each place gives Shh one thing it needs to get out.** It must know where it is (the disc),
   have a voice (the sound chip), know someone is outside (the save files), and be drawn and
   shown (VDP1, VDP2) before it can reach the screen.
-- **The sad level comes before the loud end.** The evacuation is tense to play but sad in what
-  it means; the last three build to the finale.
+- **The sad level comes before the loud end.** Backup RAM is quiet and sad in what it means
+  (nobody has played these games for years); the last three build to the finale.
 
-### Backup RAM in detail
+### Backup RAM in detail: the old saves (the user, 2026-11-30)
 
-The sweet and the sour: it plays as a race, and it means a loss.
+The user, 2026-11-30: "I rather lean on old saves, rather than a battery dying mechanism." And: "we
+should have the backup arena as a homage to Shenmue for Saturn. It will contain our version of a
+chinese martial artist performing moves. The character model must be detailed as we can, lighting
+will play a big part, and ofc, rain if possible."
 
-- **The battery fails area by area.** Like a battle royale's shrinking map, sections of memory
-  shut down in stages, pushing you somewhere new each time. The order isn't a simple circle:
-  memory is laid out in blocks, so whole banks go out, and the safe space breaks into pieces.
-- **Warned, not sprung.** A section dims and flickers for a few seconds before it goes dark, and
-  the radar shows what's next. Predictable, so getting caught is your choice, not a trick.
-- **Risk for reward.** The best saves sit in sections about to close. Go in, grab them, and get
-  out in time.
-- **The dark eats your tail.** Caught in a dark section, you don't die: your tail fades from the
-  end, one save at a time, until you get back to the light.
-- **Drop-off points close too.** There are several places to deliver saves to the cartridge,
-  and they shut with their sections, so where you deliver is part of the route.
+(The first design, an evacuation as the internal memory's battery died, area by area, is dropped.
+The memory isn't dying: it's abandoned.)
 
-- **The tail comes back, changed.** In the arena your trail killed you. Here the tail is the
-  saves you're carrying. A long tail turns wide and is hard to steer through tight gaps: the
-  more you save, the harder it gets.
-- **Forgiving, not fatal.** Hitting your own tail drops the saves behind that point; they don't
-  kill you. You can go back for them, if the dark hasn't got there first.
-- **A choice you can't avoid.** The cartridge has a fixed number of blocks. You can't save
-  everyone, and the game doesn't tell you who matters.
-- **The saves are people.** Each one is real save data: a game's name, the player's initials, a
-  play time, the last date it was played. Picking them up shows that, in passing, without text
-  boxes. The dates are years old.
-- **The ending.** The battery dies. Every Saturn owner knows what happens next: the console
-  forgets the date and asks you to set the clock. Shh sees the date of the last save and
-  understands how long nobody has played.
+- **What the place is.** Backup RAM keeps a game's state for later. These are old saves: states
+  people left mid-game and never came back to. Nothing is failing; it's simply been a long time.
+  It's quiet, dark and wet: the one place in the machine where it rains.
+- **The saves are people.** Each is real save data: a game's name, the player's initials, a play
+  time, the last date it was played. On a console, they're **the player's own saves**, read (only
+  ever read) from the backup RAM (below, "The machine, live"). Walking past them shows that, in
+  passing, without text boxes. The dates are years old: Shh understands how long nobody has played.
+- **On foot, in first person, in the rain.** You walk it as you walk Work RAM, the rain falling
+  round you, lit only where something is.
+
+#### The homage: a game meant for this console
+
+*Shenmue* was first made for the Saturn (a demo of it was shown running), then moved to the
+Dreamcast. In its opening, the hero's father is killed by a martial artist, and the hero later
+dreams of him, performing his moves alone, a silhouette in an empty space. Backup RAM, where the
+states of unfinished games are kept, is where that game's memory belongs on a Saturn.
+
+Our own version, nothing of theirs (below, "Keeping clear"):
+
+- **The martial artist: Zhou Xuefeng** (named by the user, 2026-11-30; 周雪峰, "snow peak").
+  At the heart of Backup RAM, in a space of his own, a lone figure performs
+  his forms in the rain, under one light. He's a state kept in an old save, replaying for ever: the
+  ghost save's idea (WORK_RAM.md), a recorded player still moving, at its most beautiful.
+- **The fight (decided).** The user, 2026-11-30: "You will fight him, as he will fight you to stay
+  remembered. Defeating him will allow you to use his memory maybe later." He's the "virtual
+  fighter" section: one on one, in 3D, seen from the side.
+  - **Why he fights.** A save is only kept while it's wanted. He's held on alone for years, and you
+    coming in is the first thing that's happened to him: he fights you to stay remembered. Not
+    evil: he's guarding the one thing he has.
+  - **Watch first (proposal).** His forms in the rain are the moves he'll use on you: what you see
+    before the fight is how to read him in it.
+  - **Winning keeps him.** Defeat him and his memory is yours: you carry his save out. So he *is*
+    remembered, by you, which is what he fought for.
+  - **His memory, used later (maybe).** What it gives you is still open (below): his moves for
+    you, a fight you can call on, or his recording played as a ghost (WORK_RAM.md's ghost save,
+    with his moves).
+- **Detailed as we can.** He's the only thing in his scene, so the scene's whole budget is his:
+  - **A body of rigid parts on a skeleton**: a model for each part (head, chest, hips, upper arm,
+    forearm, hand, thigh, shin, foot, and his clothes' loose parts), each carried by its bone, the
+    way early 3D fighters were built. Nothing stretches; no skinning. Made in a modelling program
+    and converted with jo's tools (`jo_model.py`, `.JOM`), never by hand.
+  - **Moved by the skeleton we have** (`game/body.h`): a pose is where the hands, feet and hips go,
+    and the elbows and knees follow. A form is a list of key poses and their timing, eased between:
+    choreography as a table, unit-tested (no limb stretches, feet stay planted, a form ends where
+    it starts).
+  - **Our real martial art, researched**: forms built from real Chinese martial arts' stances and
+    movements, done with respect, not a caricature.
+- **Lighting plays a big part.** One hard light from above and behind: he reads first as a
+  silhouette, his edges caught in light (the game's extreme contrast), the detail coming through
+  as he turns into it. Lightning, now and then: a flash that shows all of him for a frame. On the
+  Saturn: each part's light worked out once a frame from its facing (jo's light module, `light.h`,
+  or Gouraud tables), never per pixel.
+- **Rain.** Far rain on VDP2 (a layer of streaks scrolling down: free for VDP1), near drops as
+  VDP1 lines (as the data bus's streaks are), the light catching the ones that cross it; splashes
+  where it hits the ground round him, a wet floor with his reflection if it can be afforded.
+- **Frame rate.** One figure and his space: aim for 60.
+- **Built, a first slice (2026-11-30):** his form in the rain, watched (BACKLOG.md: "Backup RAM's kept
+  state"). Made by `tools/make_zhou.py`: a MakeHuman body (CC0, edited in Blender:
+  docs/CHARACTERS.md) dressed in its own polygons (a thin black Tang jacket, frog buttons, pale
+  cuffs, loose trousers), the form by inverse kinematics; played by jo's own skeleton, lit by one
+  lamp. 30 fps for now.
+
+### SCSP in detail: the rhythm section (decided)
+
+The user, 2026-11-30: "We will still very much have a rez take rthymn section - this will be epic."
+
+- **Why here.** The SCSP is the sound chip: 32 voices and its own 68000 processor. It's where Shh
+  finds its voice, so this is where your moves become sound.
+- **How it plays (proposal).** Carried on through the chip (you don't steer the route: you aim),
+  things come at you on the beat. Hold to lock onto several (the head's lock-on from Work RAM,
+  `game/target.h`, grown up), release to fire; each lock and each hit plays a note in the key and
+  on the beat, so a good run is a good piece of music. The music thickens as you go: the voices
+  the chip lights up are the voices you've earned.
+- **Epic.** It builds: a quiet start in a few voices, more and more of the 32 as you go, to a
+  finale where the whole chip is playing (the live machine: lights in the chip are the voices
+  really sounding).
+- **Its own, not a copy** (below, "Keeping clear"): our shapes, our sounds, the chip's own
+  structure as the scenery, no borrowed music or designs.
+
+### VDP2 in detail: the race (proposed)
+
+The user, 2026-11-30: "in a later section, maybe one of the VPDs to have a wipeout - fast pace
+racing section - utilising a shorter trail as a weapon against opponents - multiple heights and a
+few different levels."
+
+- **Why VDP2.** Its job is endless planes that scroll, tilt and rotate, stacked in layers: a track
+  laid on them goes on for ever, tilts into banks and drops from one layer to the next. The
+  "multiple heights" are VDP2's own layers. The table's VDP2 row was already a high-speed run
+  across them, so the race fills it out rather than replacing anything. (VDP1, the other place
+  the user named, stays open for something else.)
+- **The trail as a weapon.** Your cycle's trail comes back, short: a comet's tail of a few
+  lengths, not a wall to the horizon. The arena's rule turned outwards: a rival that rides into it
+  crashes. So you overtake and cut across a nose; they'll do it to you. Boost (the overclock) as
+  in the arena.
+- **Rivals.** The CPUs and the DMA again, as in the arena's bus arbitration: now in a race.
+- **A few courses**, each a different stack of planes. Two players split-screen, as the arena.
+- **Speed is its point.** It's the fastest place in the game, so it keeps the frame rate first
+  (VDP2 draws the planes for free; VDP1 only the cycles, the trails and the track's edges).
 
 ### What's already built
 
-Several levels reuse what the arena needs anyway:
+Built (all uncommitted parts tracked in BACKLOG.md):
 
-- **VDP1** reuses trails and collision: closing a loop is a new rule on the same trail.
-- **VDP2** reuses the rotating floor (RBG0) and the fog.
-- **Work RAM** reuses the grid floor, with movement freed from 90 degree turns.
+- **The arena**: five rounds, bots, the Watchdog, the designed crash.
+- **Work RAM, Low bank**: the city on foot, the drones, the lifts, your body, the mirror, the
+  checkpoints; and the data bus's ride and arrival (High Work RAM isn't built: it comes back out
+  where it went in).
+- **The CD block**: the control room's puzzle, Bit, and the city's sectors it loads.
+
+What the places to come can reuse:
+
+- **The VDP2 race** reuses the cycle, its trail and collision (shortened), boost, the bots, the
+  rotating floor (RBG0) and the fog.
+- **VDP1** (if the loop-closing stays) reuses trails and collision: closing a loop is a new rule.
+- **The SCSP** reuses the head's lock-on (`game/target.h`) and the sound code.
+- **Backup RAM** reuses the walker (on foot), the skeleton's poses (the martial artist, with his
+  own detailed parts), the data bus's streaks (the rain), and the ghost save's recording.
 
 ### Scope
 
-Eight levels is a lot for one homebrew. The first goal is a playable slice: **the arena, the
-designed crash, and Work RAM**. That proves the twist works before anything else is built.
+Eight levels is a lot for one homebrew. The first goal was a playable slice: **the arena, the
+designed crash, and Work RAM**, to prove the twist works before anything else is built. That
+slice is there (with the CD block on top); High Work RAM and the next place are what's next.
 
 ## The hub: seeing the levels from Work RAM
 
@@ -276,7 +391,7 @@ picture of a Saturn; it's this Saturn, now:
 | Lights in the sound chip | Which of its 32 voices are playing |
 | The city's density in Work RAM | Memory in use |
 | The saves in Backup RAM | **The player's own save files**, read from their console: real game names and dates |
-| The date the clock forgets | The console's real clock (the SMPC's) and the last save's real date |
+| How old the saves are | The console's real clock (the SMPC's) against each save's real date |
 
 The Backup RAM level gets much stronger with this: the saves you carry are the player's own,
 from games they really played. The game only ever reads them: it must never change or delete a
@@ -295,7 +410,30 @@ The mechanic is safe: leaving a wall behind you and boxing people in goes back t
 - **Cyan against orange**: our current player colours. Change the palette once the levels give
   us colours to take it from (each chip could have its own).
 
+### And clear of the other games we love
+
+The new places take a kind of game from a game we love, never the game itself. The genres are
+free; the games' own looks, names, characters, music and courses aren't:
+
+- **The rhythm section** (after *Rez*): on-the-beat lock-on shooting is a genre. Not its wireframe
+  avatar and its forms, its stages, bosses or music.
+- **The race** (after *Wipeout*): anti-gravity racing is a genre. Not its craft, teams, liveries,
+  logos, courses, weapons' names or HUD.
+- **The fight** (after *Virtua Fighter*, the Saturn's own launch game): 3D one-on-one fighting is
+  a genre. Not its fighters, moves' names, stages or announcer.
+- **Backup RAM's martial artist** (a homage to *Shenmue*, meant for the Saturn): the mood is ours
+  to borrow (a lone figure's forms in silhouette, in the rain, under one light), the game isn't.
+  Not its characters (no likeness of its killer or its hero, their names, faces or clothes), its
+  story (no murdered father), its places, music, moves' names or anything from its assets. Our
+  artist is our own design, with his own name and look.
+
 ## Still to decide
+
+- **Zhou Xuefeng**: his look; what his memory lets you do later (his moves, his help, his
+  recording as a ghost) and where it's first used.
+- **The rain**: only in Backup RAM, or glimpsed first from Work RAM's roofs, over the Backup tower?
+- **VDP1**: the one place left open. Keep the loop-closing, or something new?
+- **The race's place**: VDP2 (proposed), or VDP1 as the user's "maybe one of the VDPs" allows.
 
 - **The overclock in the arena**: a charge from near misses that you spend as a surge. Does the
   break need a surge, or only the hit in round 5?

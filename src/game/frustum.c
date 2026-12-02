@@ -295,3 +295,27 @@ void frustum_reflect(const frustum *in, int axis, int mirror, frustum *out)
 			out->planes[i].y = -in->planes[i].y;
 	}
 }
+
+int frustum_quad_turn(const frustum_point *asked, const frustum_point *cut)
+{
+	int best = 0, nearest = 0x7fffffff;
+
+	for (int r = 0; r < 4; ++r)
+	{
+		int d = 0; // the four corners' distances along the axes, added (each under 2^17: no overflow)
+
+		for (int k = 0; k < 4; ++k)
+		{
+			const frustum_point *a = &asked[k], *b = &cut[(k + r) & 3];
+
+			d += (a->x > b->x ? a->x - b->x : b->x - a->x) + (a->y > b->y ? a->y - b->y : b->y - a->y) +
+				 (a->z > b->z ? a->z - b->z : b->z - a->z);
+		}
+		if (d < nearest)
+		{
+			nearest = d;
+			best = r;
+		}
+	}
+	return best;
+}

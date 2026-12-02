@@ -1,7 +1,7 @@
 # The pause menu (START; src/game/settings.h, main.c draw_pause_menu): in play, START pauses and
-# the menu's up; R turns the debug text off (the cursor starts on it: the readout top left goes),
-# L three times to the cycle's shape and R makes it the next one (linked -> ribbon), START plays on
-# with the ribbon and no readout, and the menu's gone. Filmed from iso (DOWN), to see the cycle
+# the menu's up, the cursor on "Jump to" (first); L to the debug text and R turns it off (the
+# readout top left goes), L four times to the wireframe and R turns it on, START plays on in
+# wireframe with no readout, and the menu's gone. Filmed from iso (DOWN), to see the cycle
 wait_boot
 skip_prologue
 press down
@@ -10,13 +10,14 @@ shot pm_0_riding
 press start
 wait 0.6
 shot pm_1_paused
+press l
 press r
 wait 0.6
 shot pm_2_debug_text_off
-press l 3
+press l 4
 press r
 wait 0.6
-shot pm_3_ribbon
+shot pm_3_wireframe
 # Flying the camera (the d-pad) puts the menu away; L brings it back (the cursor on to the next)
 hold up 0.4
 wait 0.3

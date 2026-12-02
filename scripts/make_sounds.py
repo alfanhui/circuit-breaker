@@ -176,6 +176,103 @@ def hum(samples, root, partials):
     return [sum(loud * math.sin(2 * math.pi * k * n / samples + phase) for k, loud, phase in tones) for n in range(samples)]
 
 
+def tube_strike(length, ping, loud_buzz):
+    """A fluorescent tube's strike (the CD block room's lights, game/tube_light.h): the starter's
+    tink as its contacts snap, the arc catching with a burst of mains buzz, and a faint glassy ring
+    from the tube itself (the art direction's glass). Three parts, all short:
+      - the tink: a few ms of noise, only its highs (noise minus its low-passed self), at once
+      - the ring: three sines at inharmonic ratios to ping (Hz), as struck glass rings, dying fast
+      - the buzz: the arc at twice the mains (120 Hz: 60 Hz mains, as west Japan's), a square-ish
+        wave (a sine clipped) for its harsh edge, swelling in for 10 ms and out over the rest"""
+    rng = random.Random(5)
+    lpf = LowPass()
+    out = []
+    phase = 0.0
+    for i in range(int(RATE * length)):
+        t = i / RATE
+        noise = rng.uniform(-1, 1)
+        click = (noise - lpf.next(noise, 2500, 0.0)) * math.exp(-t * 900.0)
+        ring = sum(a * math.sin(2 * math.pi * ping * r * t) for r, a in ((1.0, 0.5), (2.76, 0.3), (5.4, 0.15)))
+        ring *= math.exp(-t * 30.0)
+        phase += 120.0 / RATE
+        buzz = max(-0.6, min(0.6, math.sin(2 * math.pi * phase))) / 0.6
+        buzz *= min(1.0, t / 0.01) * math.exp(-t * 14.0) * loud_buzz
+        out.append(click * 0.8 + ring * 0.35 + buzz)
+    return out
+
+
+
+def panel_click(length):
+    """A control on the CD block room's panel (game/cd_panel.h): a short mechanical click, the game
+    playing it at other pitches for each kind (sound.c). Two parts: the snap (noise, its highs,
+    gone in 4 ms) and the body (a low knock, a sine at 210 Hz dying in 40 ms), with a faint glassy
+    ring over it (the art direction's glass), so it's a panel of glass and metal, not plastic"""
+    rng = random.Random(17)
+    lpf = LowPass()
+    out = []
+    for i in range(int(RATE * length)):
+        t = i / RATE
+        noise = rng.uniform(-1, 1)
+        snap = (noise - lpf.next(noise, 1800, 0.0)) * math.exp(-t * 1100.0)
+        knock = math.sin(2 * math.pi * 210 * t) * math.exp(-t * 60.0)
+        ring = math.sin(2 * math.pi * 3150 * t) * math.exp(-t * 45.0) * 0.12
+        out.append(snap * 0.9 + knock * 0.6 + ring)
+    return out
+
+
+def panel_buzz(length):
+    """A control pushed past its end: a dull electric buzz, twice (two short pulses of a clipped
+    120 Hz wave): no, that's as far as it goes"""
+    out = []
+    for i in range(int(RATE * length)):
+        t = i / RATE
+        wave = max(-0.5, min(0.5, math.sin(2 * math.pi * 120 * t) + 0.3 * math.sin(2 * math.pi * 360 * t))) / 0.5
+        pulse = 1.0 if (t % 0.09) < 0.06 else 0.0
+        out.append(wave * pulse * math.exp(-t * 6.0))
+    return out
+
+
+def bit_voice(syllables, loud_edge):
+    """Bit's chirps (game/cd_bit.h; its wake now: its yes and no are spoken, make_bit_voice.sh): a
+    glassy chirp of syllables, each (start s, length s, Hz). A syllable is an FM tone, the way a DX7's bells are made: a sine (the carrier) whose phase
+    is pushed by another sine at 2.01 times it (the modulator; the .01 a slight shimmer). How hard it
+    pushes (the index) starts high and dies away, so each syllable starts bright and glassy, a
+    strike, and settles to a purer tone. loud_edge adds a little of the tone squared off (clipped),
+    a harder edge, for the no. Each syllable comes in over 3 ms (no click) and dies away by its end.
+    Short on purpose: bit says the same word every 12 frames when it's excited (cd_bit.c, plan), and
+    each play takes a channel of its own: a long tail would smear into the next"""
+    length = max(start + dur for start, dur, _ in syllables) + 0.01
+    out = [0.0] * int(RATE * length)
+    for start, dur, freq in syllables:
+        first = int(RATE * start)
+        for i in range(int(RATE * dur)):
+            t = i / RATE
+            env = min(1.0, t / 0.003) * (1.0 - t / dur) ** 1.5
+            index = 2.2 * math.exp(-t * 40.0) + 0.3
+            tone = math.sin(2 * math.pi * freq * t + index * math.sin(2 * math.pi * freq * 2.01 * t))
+            edge = max(-0.4, min(0.4, tone)) / 0.4
+            out[first + i] += env * (tone * (1.0 - loud_edge) + edge * loud_edge)
+    return out
+
+
+def bit_fizzle(length):
+    """Bit's answer gone stale before it said it (the cursor moved off): a fizz, not a word. Noise
+    through a low-pass whose cutoff falls from 3 kHz to 200 Hz, under a faint tone gliding down an
+    octave and a half: it loses its thread, rather than saying no"""
+    rng = random.Random(23)
+    lpf = LowPass()
+    out = []
+    phase = 0.0
+    for i in range(int(RATE * length)):
+        t = i / RATE
+        k = t / length
+        cutoff = 3000 * (200 / 3000) ** k  # an even fall, in octaves
+        fizz = lpf.next(rng.uniform(-1, 1), cutoff, 0.5)
+        phase += 880 * (0.35 ** k) / RATE
+        out.append((fizz * 0.8 + math.sin(2 * math.pi * phase) * 0.3) * min(1.0, t / 0.005) * (1.0 - k))
+    return out
+
+
 def mix(*parts):
     length = max(len(p) for p in parts)
     return [sum(p[i] for p in parts if i < len(p)) for i in range(length)]
@@ -243,3 +340,21 @@ if __name__ == "__main__":
     write("HUM", hum(16384, 544, [(2 / 3, 0.30, [0, 2]), (3 / 4, 0.35, [0, 1, 3]), (1, 1.0, [0, 1]), (9 / 8, 0.40, [0, 3]),
                                   (4 / 3, 0.35, [0, 2]), (3 / 2, 0.40, [0, 1, 2]), (2, 0.35, [0, 3]), (9 / 4, 0.15, [0, 1]),
                                   (5.2, 0.10, [0, 2, 5])]), 0.5, HUM_RATE)
+
+    # The CD block room's strip lights (game/tube_light.h): a strike for each flash as they
+    # flicker on (the game plays it a tone lower for the tube that comes on first, so the run steps
+    # up at the end, sound.c). No hum once they hold: a loop was tried, and taken out as too annoying
+    # (the user, 2026-11-25)
+    write("TINK", tube_strike(0.28, 2350, 0.5), 0.45)
+
+    # The CD block room's panel (game/cd_panel.h): a click for every press (pitched by sound.c for
+    # each kind) and a buzz for a control pushed past its end
+    write("CLICK", panel_click(0.09), 0.5)
+    write("BUZZ", panel_buzz(0.2), 0.35)
+
+    # Bit, the CD block's helper (game/cd_bit.h). Its spoken yes and no aren't made here: a speech
+    # engine says them (scripts/make_bit_voice.sh, the user's pick of 2026-11-28: they wanted real
+    # words, not chirps). Here, its fizz and its wake, which aren't words
+    write("BITFIZ", bit_fizzle(0.22), 0.35)
+    # Switched on: its wake, three syllables up a major chord, E5 G#5 B5, the last held a little
+    write("BITON", bit_voice([(0.0, 0.05, note("E5")), (0.06, 0.05, note("G#5")), (0.12, 0.12, note("B5"))], 0.0), 0.45)

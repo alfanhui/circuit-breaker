@@ -36,6 +36,7 @@ extern int test_checks;
 	do                           \
 	{                            \
 		printf("%s\n", #test);   \
+		fflush(stdout);          \
 		test();                  \
 	} while (0)
 

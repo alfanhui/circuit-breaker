@@ -15,16 +15,17 @@ const bench_view bench_views[] = {
 	{"mirror up", BENCH_AT_START, 0, DIGI_Y, 0}, // facing the mirror, looking up at it
 	// Low Work RAM (2026-11-16: game/city.h), by tower code (row << 8 | column << 4)
 	{"entry out", 0x0800, 2, 0, 0}, // the entry roof (0x0028_0000), facing the bank
-	// The three known (2026-11-16, the new seen table: 48, 54 and 10 late, cpu 130-140%): BACKLOG
-	// "Low Work RAM: the towers' per-frame work"
-	{"mid back", 0x0880, 0, 0, 1},	// the bank's middle (0x0028_8000)
+	// Known till 2026-11-28 (the new seen table: 48, 54 and 10 late, cpu 130-140%; BACKLOG "Low Work
+	// RAM: the towers' per-frame work"): at 30 fps on foot (input.c, framerate_follow) none's late,
+	// so the marks are off and a view late again fails the run
+	{"mid back", 0x0880, 0, 0, 0},	// the bank's middle (0x0028_8000)
 	{"mid out", 0x0880, 2, 0, 0},
-	{"hub q0", 0x0EA0, 0, 0, 1},	// the CD block's hub (0x002E_A000), each way round. Known
+	{"hub q0", 0x0EA0, 0, 0, 0},	// the CD block's hub (0x002E_A000), each way round
 	{"hub q1", 0x0EA0, 1, 0, 0},
 	{"hub q2", 0x0EA0, 2, 0, 0},
 	{"hub q3", 0x0EA0, 3, 0, 0},
 	{"backup", 0x0040, 2, 0, 0},	// Backup RAM's hub (0x0020_4000)
-	{"scsp", 0x0EE0, 0, 0, 1},		// the SCSP's (0x002E_E000), facing back across the bank. Known
+	{"scsp", 0x0EE0, 0, 0, 0},		// the SCSP's (0x002E_E000), facing back across the bank
 };
 const int bench_view_count = (int)(sizeof bench_views / sizeof bench_views[0]);
 

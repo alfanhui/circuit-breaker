@@ -36,4 +36,28 @@ void sound_engine(bool riding, int boost);
  */
 void sound_pause(bool paused);
 
+// The CD block room's strip lights (game/tube_light.h): a tube's strike as it flashes
+// (TUBE_LIGHT_PANEL or TUBE_LIGHT_HATCH: each its own pitch, the panel's, last on, a tone higher).
+// Nothing once they hold
+void sound_play_tube_strike(int tube);
+
+
+// The CD block room's panel: what happened there this step (game/cd_panel.h: a cd_panel_event) to
+// a control of a kind (cd_panel_kind). A click for each, pitched by what it was; a buzz at an end stop
+void sound_panel(int event, int kind);
+
+// The manual on the room's floor (game/cd_manual.h: a cd_manual_event): the panel's own sounds, a
+// hand on paper not being worth a sample of its own yet. Picked up and put down, the press and the
+// thud; a page turned, the tick; nothing that way, the thud
+void sound_manual(int event);
+
+// And what the puzzle made of it (game/cd_puzzle.h: a cd_puzzle_result): the glassy strike, high, for
+// what worked (the laser on, a read, a repair), the buzz a fourth down for a read that failed. For
+// now one sound for each: the window (slice 4) shows which way it failed
+void sound_puzzle(int result);
+
+// Bit, the CD block's helper (game/cd_bit.h): what it said this frame (a cd_bit_said), about a yes or a
+// no, at a pitch (0 to 3, cd_bit.pitch). A word, a bit of one (a stutter), a fizz, its wake
+void sound_bit(int said, bool answer, int pitch);
+
 #endif

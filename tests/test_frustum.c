@@ -342,8 +342,39 @@ static void the_view_s_slopes_hold_everything_on_screen(void)
 	CHECK(up >= 0 && up < 8);		// its top edge is below level: nothing above the eye
 }
 
+/*
+ * A cut quad starts where the one asked for did (frustum_quad_turn). The case from play (2026-11-29):
+ * a tower's side 1000 long, from the street (-3000) to its roof (500), close by at an angle, its foot
+ * cut by the screen's bottom high at the near end (z -100) and low at the far one (-1500). The
+ * near cut foot is 2900 above the side's first corner (LB), the far one only 2500 away from it: the
+ * nearest corner alone picked the far one, and the piers lay down
+ */
+static void a_cut_quad_keeps_its_first_corner(void)
+{
+	const frustum_point asked[4] = {{0, 0, -3000}, {0, 0, 500}, {1000, 0, 500}, {1000, 0, -3000}}; // LB, LT, RT, RB
+	// What frustum_clip might give back: the same quad cut, its list started at each corner in turn
+	const frustum_point cut[4] = {{0, 0, -100}, {0, 0, 500}, {1000, 0, 500}, {1000, 0, -1500}};
+
+	for (int start = 0; start < 4; ++start)
+	{
+		frustum_point listed[4];
+
+		for (int k = 0; k < 4; ++k)
+			listed[k] = cut[(k + start) & 3];
+		// listed[(k + r) & 3] == cut[k] when r = 4 - start
+		CHECK_EQ((4 - start) & 3, frustum_quad_turn(asked, listed));
+	}
+	// Lying (LT, RT, RB, LB first): the same, a corner on
+	{
+		const frustum_point lying[4] = {asked[1], asked[2], asked[3], asked[0]};
+
+		CHECK_EQ(1, frustum_quad_turn(lying, cut)); // cut[1] is LT
+	}
+}
+
 void run_frustum_tests(void)
 {
+	RUN(a_cut_quad_keeps_its_first_corner);
 	RUN(the_view_s_slopes_hold_everything_on_screen);
 	RUN(a_mirror_reflects_the_view);
 	RUN(square_roots_round_down);

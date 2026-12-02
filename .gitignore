@@ -64,3 +64,12 @@ dkms.conf
 # Host unit test output
 tests/build/
 game.raw
+
+# Python caches
+__pycache__/
+*.pyc
+
+# Character bodies exported from Blender: kept, so the game builds without Blender (docs/CHARACTERS.md).
+# (tools/zhou/zhou.obj is made from them by tools/make_zhou.py: not kept)
+!tools/zhou_mh/out/body.obj
+!tools/zhou_base/human_male_tpose.obj

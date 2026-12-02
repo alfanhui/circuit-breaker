@@ -1,0 +1,48 @@
+# The start-up logo (makefile BOOT_LOGO; main.c, logo_draw): jo's "made with Jo Engine" film, 4 s,
+# before the game loads, then the opening as before. No press: from the BIOS on, a shot every half
+# second over the time the BIOS can take (~14-18 s, run.sh) and the film's 4, then wait_boot: the
+# game's up after it
+wait 11
+shot logo_00
+wait 0.5
+shot logo_01
+wait 0.5
+shot logo_02
+wait 0.5
+shot logo_03
+wait 0.5
+shot logo_04
+wait 0.5
+shot logo_05
+wait 0.5
+shot logo_06
+wait 0.5
+shot logo_07
+wait 0.5
+shot logo_08
+wait 0.5
+shot logo_09
+wait 0.5
+shot logo_10
+wait 0.5
+shot logo_11
+wait 0.5
+shot logo_12
+wait 0.5
+shot logo_13
+wait 0.5
+shot logo_14
+wait 0.5
+shot logo_15
+wait 0.5
+shot logo_16
+wait 0.5
+shot logo_17
+wait 0.5
+shot logo_18
+wait 0.5
+shot logo_19
+wait_boot
+shot logo_after
+wait 3
+shot logo_after_3s

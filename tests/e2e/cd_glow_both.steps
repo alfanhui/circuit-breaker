@@ -1,0 +1,19 @@
+# The CD block room's two tubes in one view (level.c, level_cd_room_glows: one soft disc a tube, 150
+# wide): from the hatch's end of the room looking up along it, where the two halos come nearest
+# each other on the screen, the one place jo's overlap rule could still cut an edge
+wait_up
+wait 1
+press start
+wait 0.3
+press r 10
+wait 0.3
+press start
+wait 3.5
+hold down 0.9
+wait 0.3
+keydown y
+wait 1.2
+shot both_0_up_a
+wait 0.4
+shot both_1_up_b
+keyup y
