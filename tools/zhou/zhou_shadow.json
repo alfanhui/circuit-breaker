@@ -1,0 +1,256 @@
+{
+"bones": [
+{
+"name": "turn",
+"parent": null,
+"pivot": [
+-0.0,
+42.7099,
+0.1704
+],
+"group": null
+},
+{
+"name": "hips",
+"parent": "turn",
+"pivot": [
+-0.0,
+42.7099,
+0.1704
+],
+"group": "hips"
+},
+{
+"name": "waist",
+"parent": "hips",
+"pivot": [
+-0.0,
+46.6256,
+1.6269
+],
+"group": "waist"
+},
+{
+"name": "chest",
+"parent": "waist",
+"pivot": [
+-0.0,
+52.3407,
+1.677
+],
+"group": "chest"
+},
+{
+"name": "lapel",
+"parent": "chest",
+"pivot": [
+-0.0,
+57.3407,
+1.677
+],
+"group": null
+},
+{
+"name": "neck",
+"parent": "chest",
+"pivot": [
+-0.0,
+68.1941,
+-0.2081
+],
+"group": "neck"
+},
+{
+"name": "head",
+"parent": "neck",
+"pivot": [
+-0.0,
+72.6053,
+-2.2087
+],
+"group": "head"
+},
+{
+"name": "sh_r",
+"parent": "chest",
+"pivot": [
+1.0284,
+64.8036,
+-0.6326
+],
+"group": "sh_r"
+},
+{
+"name": "arm_r",
+"parent": "sh_r",
+"pivot": [
+8.7471,
+63.3929,
+-0.4978
+],
+"group": "arm_r"
+},
+{
+"name": "fore_r",
+"parent": "arm_r",
+"pivot": [
+10.2578,
+51.772,
+-0.1492
+],
+"group": "fore_r"
+},
+{
+"name": "hand_r",
+"parent": "fore_r",
+"pivot": [
+10.9738,
+39.8379,
+-0.7459
+],
+"group": "hand_r"
+},
+{
+"name": "fing_r",
+"parent": "hand_r",
+"pivot": [
+11.2821,
+34.6973,
+-1.0028
+],
+"group": null
+},
+{
+"name": "sh_l",
+"parent": "chest",
+"pivot": [
+-1.0284,
+64.8036,
+-0.6326
+],
+"group": "sh_l"
+},
+{
+"name": "arm_l",
+"parent": "sh_l",
+"pivot": [
+-8.7471,
+63.3929,
+-0.4978
+],
+"group": "arm_l"
+},
+{
+"name": "fore_l",
+"parent": "arm_l",
+"pivot": [
+-10.2578,
+51.772,
+-0.1492
+],
+"group": "fore_l"
+},
+{
+"name": "hand_l",
+"parent": "fore_l",
+"pivot": [
+-10.9738,
+39.8379,
+-0.7459
+],
+"group": "hand_l"
+},
+{
+"name": "fing_l",
+"parent": "hand_l",
+"pivot": [
+-11.2821,
+34.6973,
+-1.0028
+],
+"group": null
+},
+{
+"name": "leg_r",
+"parent": "hips",
+"pivot": [
+4.9033,
+42.4351,
+0.6664
+],
+"group": null
+},
+{
+"name": "thigh_r",
+"parent": "leg_r",
+"pivot": [
+4.9033,
+42.4351,
+0.6664
+],
+"group": "thigh_r"
+},
+{
+"name": "shin_r",
+"parent": "thigh_r",
+"pivot": [
+5.1029,
+22.4716,
+1.0657
+],
+"group": "shin_r"
+},
+{
+"name": "foot_r",
+"parent": "shin_r",
+"pivot": [
+5.2938,
+3.3849,
+0.4931
+],
+"group": "foot_r"
+},
+{
+"name": "leg_l",
+"parent": "hips",
+"pivot": [
+-4.9033,
+42.4351,
+0.6664
+],
+"group": null
+},
+{
+"name": "thigh_l",
+"parent": "leg_l",
+"pivot": [
+-4.9033,
+42.4351,
+0.6664
+],
+"group": "thigh_l"
+},
+{
+"name": "shin_l",
+"parent": "thigh_l",
+"pivot": [
+-5.1029,
+22.4716,
+1.0657
+],
+"group": "shin_l"
+},
+{
+"name": "foot_l",
+"parent": "shin_l",
+"pivot": [
+-5.2938,
+3.3849,
+0.4931
+],
+"group": "foot_l"
+}
+],
+"animations": [],
+"skin": false
+}

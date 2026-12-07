@@ -1,0 +1,36 @@
+# Zhou's kicks at half speed: the snap kick (his form's 11.94-12.24 s) and the jumping slap kick
+# (20.4-20.76 s). Timed shots missed them by a second or more, and moving the waits didn't move
+# the frames (2026-12-03; SKILLS.md). The film records every frame the game shows: read the kicks
+# from it (tests/e2e/film_frames.py; the snap kick was near frame 3370, the slap kick 4370)
+record
+wait_boot
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press start
+# A burst every 0.1 s across each kick (the snap kick held out at form 12.04-12.12 s, the slap kick at 20.54-20.64 s)
+wait 56.0
+shot kkick_end

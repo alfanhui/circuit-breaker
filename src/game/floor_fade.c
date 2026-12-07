@@ -91,7 +91,10 @@ void floor_fade_rows(const floor_fade_view *view, unsigned char *levels, int row
 		else
 		{
 			int above = -den / 1000; // rows above the horizon
-			level = above < view->glow_rows ? MAX_LEVEL * (view->glow_rows - above) / view->glow_rows : 0;
+			if (view->glow_rows == FLOOR_FADE_DARK_SKY)
+				level = MAX_LEVEL; // no sky: all haze (floor_fade.h)
+			else
+				level = above < view->glow_rows ? MAX_LEVEL * (view->glow_rows - above) / view->glow_rows : 0;
 		}
 		levels[row] = (unsigned char)level;
 	}

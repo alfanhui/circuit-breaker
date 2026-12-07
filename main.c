@@ -111,6 +111,10 @@ jo_palette image_pal;
 #define FLOOR_COLOURS 256 // FLOOR.TGA is 8-bit
 static jo_palette floor_pal;
 static jo_color floor_colours[FLOOR_COLOURS];
+// The colours set_floor_colours last wrote: FLOOR_AS_LOADED (0) at first; -1, none: FLOOR.TGA's
+// just been read again (draw_kept, coming out), its palette as loaded whatever this said, so the
+// next call writes them all
+static int floor_colours_now = 0;
 // Far clip, in SGL's units: the world reaches SGL at 1/VIEW_WORLD_SCALE size (view.c), so this is
 // 30000 world units: the far walls of the largest arena (28000 across) stay visible
 short draw_distance = 30000 / VIEW_WORLD_SCALE;
@@ -530,22 +534,104 @@ static bool draw_bus_ride(void)
 
 /*
  * Backup RAM's kept state (input.c, foot_kept; kept_draw.h): Zhou Xuefeng under his light in the
- * rain, on black. VDP2's floor and sky off (as on the data bus): the dark round him is nothing at
- * all. Returns false (drawing nothing) anywhere else
+ * rain, on black. Returns false (drawing nothing) anywhere else.
+ *
+ * Its floor is VDP2's rotating background (RBG0), as the arena's grid is, with a picture of its
+ * own: the pool of light he stands in, once, black round it for ever (an "island": jo's
+ * jo_vdp2_set_rbg0_plane_a_8bits_island; tools/make_pool.py, cd/POOL.TGA). It was 48 gouraud quads
+ * on VDP1 at first, and VDP1's time is the pixels it fills: the floor was most of the screen. On
+ * VDP2 it costs VDP1 nothing, and VDP2 can darken it under a shadow (jo_vdp2_enable_shadow).
+ * The picture takes the grid's place in VDP2's VRAM going in (the same 256 x 256), and FLOOR.TGA's
+ * read again coming out. The sky (the same screen's plane B) shows above the horizon: the fog
+ * blackens it there (view_set_kept_floor). KEPT_FLOOR_TEXELS cover KEPT_FLOOR_UNITS of world:
+ * make_pool.py's SIZE and POOL_UNITS (keep them the same), 1.75 units a texel, his light's 224 out
+ * to the picture's edges
  */
+#define KEPT_FLOOR_TEXELS 256
+#define KEPT_FLOOR_UNITS 448
+#define KEPT_FLOOR_SCALE ((KEPT_FLOOR_UNITS << 16) / KEPT_FLOOR_TEXELS) // jo_fixed: world units a texel
+
 static void draw_pause_menu(bool paused); // (below)
+static void update_floor_colours(void);	   // (below)
+jo_palette *my_tga_palette_handling(void); // (below)
+
+/*
+ * The picture's palette: made once, the first time in (jo never gives a palette back, and every
+ * TGA loaded through my_tga_palette_handling makes a new one: two a visit would run out). A load
+ * into a palette we already have goes through load_palette_handling instead, for that one load
+ */
+static jo_palette pool_pal;
+static jo_palette *palette_to_load = JO_NULL;
+
+static jo_palette *load_palette_handling(void)
+{
+	return palette_to_load;
+}
+
+// The floor's picture (VDP2, RBG0's plane A) from the disc, its colours into pal: once, round it
+// black (island), or the grid's tile repeated (the arena's, the city's). False: not read
+static bool load_floor_plane(const char *file, jo_palette *pal, bool island)
+{
+	jo_img_8bits img;
+
+	img.data = JO_NULL;
+	palette_to_load = pal;
+	jo_set_tga_palette_handling(load_palette_handling);
+	jo_tga_8bits_loader(&img, JO_ROOT_DIR, file, 0);
+	jo_set_tga_palette_handling(my_tga_palette_handling);
+	if (img.data == JO_NULL)
+		return false;
+	if (island)
+		jo_vdp2_set_rbg0_plane_a_8bits_island(&img, pal->id, false);
+	else
+		jo_background_3d_plane_a_img(&img, pal->id, true, false);
+	jo_free_img(&img);
+	return true;
+}
+
+/*
+ * The pool, under him: drawn as the arena's floor is (draw_world's FLOOR), the camera's place
+ * given in the picture's texels from its top left corner (the island's origin), KEPT_FLOOR_UNITS / 2
+ * west and north of his place's centre. No repeat to wrap round: the camera's never more than ~300
+ * from the centre, ~170 texels, well under VDP2's 8192
+ */
+static void draw_kept_floor(const kept *k)
+{
+	const view_vdp2_camera *v = view_vdp2();
+
+	view_push_vdp2_matrix();
+	jo_3d_push_matrix();
+	{
+		jo_3d_translate_matrix(v->x, v->y, -v->z);
+		matrix_scale(FLOOR_VIEW_SCALE, FLOOR_VIEW_SCALE, FLOOR_VIEW_SCALE);
+		jo_3d_translate_matrix(-(v->x - (k->centre.x - KEPT_FLOOR_UNITS / 2)),
+							   -(v->y - (k->centre.y - KEPT_FLOOR_UNITS / 2)), v->z + v->ground);
+		matrix_scale(KEPT_FLOOR_SCALE, KEPT_FLOOR_SCALE, JO_FIXED_1);
+		jo_background_3d_plane_a_draw(true);
+	}
+	jo_3d_pop_matrix();
+	jo_3d_pop_matrix();
+}
 
 static bool draw_kept(void)
 {
 	static bool showing = false;
-	int fields;
+	int fields, light_yaw;
 	const kept_rain *rain;
-	const kept *k = foot_kept(&fields, &rain);
+	const kept *k = foot_kept(&fields, &rain, &light_yaw);
 
 	if (k == JO_NULL)
 	{
 		if (showing)
 		{
+			// The grid's tile back. Its colours come in as loaded, the arena's: the board's (or
+			// black) written over them again now, before this frame's floor shows (the frame's own
+			// call came before this)
+			load_floor_plane("FLOOR.TGA", &floor_pal, false);
+			view_set_kept_floor(false, 0);
+			jo_vdp2_disable_shadow(); // (his shadow's colour means nothing out there)
+			floor_colours_now = -1;
+			update_floor_colours();
 			jo_clear_screen();
 			jo_set_displayed_screens(GAME_SCREENS);
 			showing = false;
@@ -554,13 +640,21 @@ static bool draw_kept(void)
 	}
 	if (!showing)
 	{
+		if (pool_pal.data == JO_NULL)
+			jo_create_palette(&pool_pal);
+		load_floor_plane("POOL.TGA", &pool_pal, true);
+		view_set_kept_floor(true, k->floor_z);
+		// His shadows (kept_draw.c): VDP1's pixels of JO_VDP2_SHADOW_COLOR halve the floor under them
+		jo_vdp2_enable_shadow(JO_RBG0_SCREEN);
 		jo_clear_screen();
-		jo_set_displayed_screens(TERMINAL_SCREENS);
+		jo_set_displayed_screens(GAME_SCREENS);
 		showing = true;
 	}
+	view_vdp2_frame(); // (the planes' camera: this frame's)
 	jo_3d_camera_look_at(&cam);
+	draw_kept_floor(k);
 	view_push_world_matrix();
-	kept_draw(k, rain, fields);
+	kept_draw(k, rain, fields, light_yaw);
 	jo_3d_pop_matrix();
 	debug_3d(settings_on(&game_settings, SETTING_DEBUG_TEXT));
 	// The pause menu: "Jump to" is the only way out of here for now (it was drawn only on the
@@ -652,7 +746,7 @@ static bool draw_terminal(void)
 
 static void set_floor_colours(int colours)
 {
-	static int now = FLOOR_AS_LOADED;
+	int now = floor_colours_now;
 	static unsigned int board_frames = 0;
 
 	if (floor_pal.data == JO_NULL)
@@ -667,16 +761,24 @@ static void set_floor_colours(int colours)
 		board_frames += (unsigned)jo_core_get_framerate(); // (fields: the same pace at 30 fps; a step's a power of 2, so still hit)
 		if (now != FLOOR_BOARD || new_step)
 			board_palette(floor_pal.data, step);
-		now = colours;
+		floor_colours_now = colours;
 		return;
 	}
 	if (colours == now)
 		return;
-	now = colours;
+	floor_colours_now = colours;
 	for (int i = 0; i < FLOOR_COLOURS; ++i)
 		floor_pal.data[i] = colours == FLOOR_WHITE	 ? JO_COLOR_RGB(255, 255, 255)
 							: colours == FLOOR_BLACK ? JO_COLOR_RGB(0, 0, 0)
 													 : floor_colours[i];
+}
+
+// The floor's colours for where you are: each frame, and as FLOOR.TGA's read again (draw_kept)
+static void update_floor_colours(void)
+{
+	set_floor_colours(view_is_on_foot()					 ? (level_in_city() ? FLOOR_BOARD : FLOOR_BLACK)
+					  : arena_breach.phase != BREACH_NONE ? FLOOR_WHITE
+														  : FLOOR_AS_LOADED);
 }
 
 /*
@@ -939,9 +1041,7 @@ void draw_3d(void)
 	// frame you're not up there, before anything's drawn (on again in the room's branch below)
 	if (foot_cd_room() == JO_NULL)
 		level_cd_room_glows_off();
-	set_floor_colours(view_is_on_foot()					 ? (level_in_city() ? FLOOR_BOARD : FLOOR_BLACK)
-					  : arena_breach.phase != BREACH_NONE ? FLOOR_WHITE
-														  : FLOOR_AS_LOADED);
+	update_floor_colours();
 	// The far floor fades to BOARD_HAZE over the board (black now), black anywhere else: a black
 	// board fogged in a tint would be a tinted floor in the corridor (floor_fade_vdp2.h)
 	floor_fade_set_colour(view_is_on_foot() && level_in_city() ? BOARD_HAZE : JO_COLOR_Black);

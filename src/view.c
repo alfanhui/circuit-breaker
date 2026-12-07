@@ -1,6 +1,7 @@
 #include "view.h"
 #include "utils/angles.h"
 #include "floor_fade_vdp2.h"
+#include "game/floor_fade.h" // FLOOR_FADE_DARK_SKY
 #include "object_fog_vdp1.h"
 #include "game/turn_ease.h"
 #include "game/camera_shake.h"
@@ -215,6 +216,17 @@ static int fog_last_tilt = 0, fog_last_height = -1;
  * floor_wrap repeats in whole tiles past 16 times
  */
 #define BOARD_FLOOR_SHIFT 5
+/*
+ * Backup RAM's kept state (view_set_kept_floor): the floor's its own, one pool of light (main.c,
+ * kept_draw.c), at its own height, and nothing else: no board below, no sky. The fog's built for
+ * the eye over it, with a dark sky (floor_fade.h, FLOOR_FADE_DARK_SKY). Its fade starts past the
+ * pool (224 round him; you start 160 from him): all haze by KEPT_FADE_END, black anyway
+ */
+#define KEPT_FADE_START 500
+#define KEPT_FADE_END 900
+#define KEPT_EYE 68 // (view_set_kept_floor's first fog: a standing eye, walker.h's WALKER_EYE)
+static bool kept_floor = false;
+static int kept_ground = 0; // its height (world z), while kept_floor
 
 // On foot (view_on_foot): whether, the head's look up or down (jo_angle, + down) wanted and now, and
 // how far the eye's down for the step
@@ -620,7 +632,20 @@ int view_ground_height(void)
 {
 	// On foot you're in the corridor or beyond it: its floor is the glass (VDP1), and the grid's
 	// only seen through the glass's seams, and below the city. Moved down at once as you get up
-	return on_foot ? CITY_GROUND : 0;
+	return kept_floor ? kept_ground : on_foot ? CITY_GROUND : 0;
+}
+
+void view_set_kept_floor(bool on, int ground)
+{
+	kept_floor = on;
+	kept_ground = ground;
+	fog_height = -1; // the fog built again for it, next frame you walk (view_follow)
+	// And now, with no sky: you arrive paused ("Jump to"), and nothing builds the fog while you're
+	// paused, so the city's sky showed above the horizon till you played on (kept_floor.steps,
+	// 2026-12-03). The fog's tilt as it was; the eye's height a guess (KEPT_EYE): only the
+	// floor's fade, out past the pool, depends on it
+	if (on)
+		floor_fade_set_camera(fog_tilt, KEPT_EYE, ON_FOOT_FOCAL, KEPT_FADE_START, KEPT_FADE_END, FLOOR_FADE_DARK_SKY);
 }
 
 void view_shake(int strength)
@@ -742,7 +767,7 @@ static void intro_floor_fog(const intro_shot *s)
 		below = INTRO_DEG(60); // steeper, the fog's far off the screen anyway (and the sums overflow)
 	tilt = (angle_tan((jo_angle)below) * 1000) >> 16;
 	focal = (JO_TV_WIDTH_2 << 16) / angle_tan((jo_angle)(s->fov >> 1)); // once a rebuild: a division
-	floor_fade_set_camera(tilt, s->height, focal, s->fade_start, s->fade_end);
+	floor_fade_set_camera(tilt, s->height, focal, s->fade_start, s->fade_end, 0);
 }
 
 // One frame of the opening flight: the camera from the flight's keys, round the point it follows
@@ -1097,7 +1122,7 @@ void view_follow(const cycle *c)
 			if (on_foot)
 			{
 				// Over the board: the eye's height above it, now (view_z moves the world)
-				int height = -view_z - CITY_GROUND;
+				int height = -view_z - view_ground_height();
 				const int climb = height > fog_height ? height - fog_height : fog_height - height;
 
 				height = height > BOARD_FOG_HEIGHT_MAX ? BOARD_FOG_HEIGHT_MAX : height;
@@ -1120,7 +1145,10 @@ void view_follow(const cycle *c)
 					fog_tilt = tilt;
 					fog_height = height;
 					// Built for this frame, shown with its picture (floor_fade_vdp2.c)
-					floor_fade_set_camera(tilt, height, ON_FOOT_FOCAL, BOARD_FADE_START, BOARD_FADE_END);
+					if (kept_floor)
+						floor_fade_set_camera(tilt, height, ON_FOOT_FOCAL, KEPT_FADE_START, KEPT_FADE_END, FLOOR_FADE_DARK_SKY);
+					else
+						floor_fade_set_camera(tilt, height, ON_FOOT_FOCAL, BOARD_FADE_START, BOARD_FADE_END, 0);
 				}
 			}
 			// Rebuilt in steps, and once more on landing level, or as soon as it holds still, so it

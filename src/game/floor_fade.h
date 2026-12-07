@@ -27,8 +27,17 @@ typedef struct
 	int focal;		// distance to the screen in pixels: (width / 2) / tan(horizontal fov / 2)
 	int fade_start; // floor distance where the fade begins
 	int fade_end;	// floor distance where it's full
-	int glow_rows;	// rows of glow above the horizon
+	int glow_rows;	// rows of glow above the horizon (FLOOR_FADE_DARK_SKY: all of them full haze)
 } floor_fade_view;
+
+/*
+ * glow_rows for a view with no sky: every row above the horizon full haze. Where the floor is all
+ * there is (Backup RAM's kept state: one pool of light on black), the sky's half of the floor's
+ * screen (RBG0's plane B) would still show above the horizon; fogged to black, it's gone. The
+ * haze is a blend that leaves 1/32 of the sky (FLOOR_FADE_RATIO_MAX): its brightest channel, 31,
+ * comes out under 1, which is black
+ */
+#define FLOOR_FADE_DARK_SKY (-1)
 
 // Writes one level per screen row (0..rows - 1) into levels.
 void floor_fade_rows(const floor_fade_view *view, unsigned char *levels, int rows);

@@ -1,0 +1,174 @@
+# Zhou's floor on VDP2 (main.c, draw_kept; tools/make_pool.py): the CD block's control room first
+# (its tube glows have their own map in VDP2's VRAM, where the pool's border map stays), then into
+# Backup RAM's kept state: a shot still paused as you arrive (the fog's sky), the pool round him,
+# walking and turning; then out to the control room and in again, three times. The pause menu's
+# "Jump to": R the next place, a jump each (from the start 10 to the control room; from it 2 to
+# Zhou, the bus's end between; from Zhou 11 back round through "stay"). Seen in each: the room's
+# floor and glows as before, the pool again. Read from jo's code, not seen: VDP2's memory and the
+# colour RAM don't grow (the island's border map is made once; the pool's palette once)
+record
+wait_boot
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press start
+wait 4.0
+shot kfloor_room_0
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 2.0
+wait 2.0
+shot kfloor_paused
+press start
+wait 3.0
+shot kfloor_00
+hold right 0.25
+wait 0.4
+shot kfloor_01
+hold left 0.5
+wait 0.4
+shot kfloor_02
+hold right 0.25
+wait 0.3
+hold up 0.3
+wait 0.3
+shot kfloor_03
+hold up 0.3
+wait 0.3
+shot kfloor_04
+hold up 0.3
+wait 0.3
+shot kfloor_05
+hold down 0.12
+wait 0.3
+shot kfloor_06
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press start
+wait 4.0
+shot kfloor_room_1
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 2.0
+press start
+wait 4.0
+shot kfloor_in_1
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press start
+wait 4.0
+shot kfloor_room_2
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 2.0
+press start
+wait 4.0
+shot kfloor_in_2
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press r
+wait 2.0
+press start
+wait 4.0
+shot kfloor_room_3
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 2.0
+press start
+wait 4.0
+shot kfloor_in_3

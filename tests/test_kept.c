@@ -18,8 +18,9 @@ static kept place(void)
 	return k;
 }
 
-// The floor's under you from the start to its edges; past them a wall; round him a block
-static void the_floor_is_walled_and_he_is_kept_clear(void)
+// The floor's under you from the start to its edges, past them a wall; and right up to him and
+// through him: nothing round him stops you (you don't touch him: he's only to watch)
+static void the_floor_is_walled_and_open_up_to_him(void)
 {
 	const kept k = place();
 	walker_area a;
@@ -31,10 +32,9 @@ static void the_floor_is_walled_and_he_is_kept_clear(void)
 	CHECK_EQ(FLOOR, walker_area_height(&a, k.centre.x + KEPT_FLOOR_HALF - 1, k.centre.y));
 	CHECK(walker_area_height(&a, k.centre.x + KEPT_FLOOR_HALF + 10, k.centre.y) >= FLOOR + KEPT_WALL_HIGH);
 	CHECK(walker_area_height(&a, k.centre.x, k.centre.y - KEPT_FLOOR_HALF - 10) >= FLOOR + KEPT_WALL_HIGH);
-	CHECK(walker_area_height(&a, k.centre.x, k.centre.y) >= FLOOR + KEPT_WALL_HIGH);
-	CHECK_EQ(FLOOR, walker_area_height(&a, k.centre.x, k.centre.y + KEPT_CLEAR + 2));
-	CHECK(walker_area_height(&a, k.centre.x + KEPT_STAGE - 2, k.centre.y) >= FLOOR + KEPT_WALL_HIGH); // his line's end
-	CHECK_EQ(FLOOR, walker_area_height(&a, k.centre.x + KEPT_STAGE + 2, k.centre.y));
+	CHECK_EQ(FLOOR, walker_area_height(&a, k.centre.x, k.centre.y));		  // where he stands
+	CHECK_EQ(FLOOR, walker_area_height(&a, k.centre.x, k.centre.y + 10));	  // just in front of him
+	CHECK_EQ(FLOOR, walker_area_height(&a, k.centre.x + 85, k.centre.y)); // his line's end
 }
 
 static void check_drop(const kept *k, const kept_drop *d, world_point eye, int settled)
@@ -123,7 +123,7 @@ static void a_seed_gives_the_same_rain(void)
 
 void run_kept_tests(void)
 {
-	RUN(the_floor_is_walled_and_he_is_kept_clear);
+	RUN(the_floor_is_walled_and_open_up_to_him);
 	RUN(it_rains_round_you_and_in_his_light);
 	RUN(a_seed_gives_the_same_rain);
 }

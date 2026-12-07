@@ -30,7 +30,8 @@ void floor_fade_set_first_person_tilt(int tilt);
 // The same for any camera: a moving one (the opening flight, view.c). tilt: tan(pitch below
 // level) x 1000, at most 1732 (60 degrees); focal: (320 / 2) / tan(FOV / 2). Each rebuild works
 // out every row with a division, so call it every few frames, not every frame
-void floor_fade_set_camera(int tilt, int eye_height, int focal, int fade_start, int fade_end);
+// glow_rows: 0 for a sky above the horizon as it is, FLOOR_FADE_DARK_SKY for none (game/floor_fade.h)
+void floor_fade_set_camera(int tilt, int eye_height, int focal, int fade_start, int fade_end, int glow_rows);
 
 // The colour the far floor fades into (black as it starts): the board under the city fades into a
 // blue haze instead (main.c)

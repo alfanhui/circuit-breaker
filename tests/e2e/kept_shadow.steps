@@ -1,0 +1,48 @@
+# Zhou's shadows (kept_draw.c): the ground shadow under his feet and his pose's shadow cast along the
+# light, the floor (VDP2) halved under them. The front light first (from behind you: his shadow goes
+# away from you), then X, his own light (high, north of him: his shadow goes south), from where
+# you arrive and turned a little right; the front light again from there. Seen in each: the shadow from
+# his feet, away from the light; his feet drawn over it; the rain over it; VDP1's commands (cmd)
+# under 955. The pause menu's "Jump to": 12 R's from the start to him
+wait_boot
+press start
+wait 0.6
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press start
+wait 3.0
+shot kshadow_front_0
+press x
+wait 0.5
+shot kshadow_mood_0
+hold right 0.35
+wait 0.3
+shot kshadow_mood_1_turned
+press x
+wait 0.5
+shot kshadow_front_1_turned
+press start
+wait 1.0
+shot kshadow_paused

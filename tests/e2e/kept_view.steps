@@ -1,0 +1,43 @@
+# Zhou close up (KEPT_START 160), at half speed: the front light (default), X to his own light, X back
+record
+wait_boot
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+shot kview_00_menu
+press start
+wait 3.0
+shot kview_01_front
+wait 3.0
+shot kview_02_front
+press x
+wait 1.0
+shot kview_03_mood
+wait 3.0
+shot kview_04_mood
+press x
+wait 1.0
+shot kview_05_front

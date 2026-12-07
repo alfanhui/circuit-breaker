@@ -336,7 +336,7 @@ void floor_fade_set_first_person_tilt(int tilt)
 	rebuild(&view);
 }
 
-void floor_fade_set_camera(int tilt, int eye_height, int focal, int fade_start, int fade_end)
+void floor_fade_set_camera(int tilt, int eye_height, int focal, int fade_start, int fade_end, int glow_rows)
 {
 	floor_fade_view view;
 
@@ -346,6 +346,6 @@ void floor_fade_set_camera(int tilt, int eye_height, int focal, int fade_start, 
 	view.focal = focal;
 	view.fade_start = fade_start;
 	view.fade_end = fade_end;
-	view.glow_rows = 0;
+	view.glow_rows = glow_rows;
 	rebuild(&view);
 }

@@ -177,8 +177,24 @@ static void the_frame_numbers_can_wrap(void)
 	CHECK_EQ(b, floor_fade_tables_show(&t, 0u));
 }
 
+// A view with no sky (Backup RAM's kept state): every row above the horizon full haze, from the
+// one just over it to the top of the screen; the floor's rows as before
+static void a_dark_sky_is_all_haze(void)
+{
+	floor_fade_view dark = first_person;
+
+	dark.glow_rows = FLOOR_FADE_DARK_SKY;
+	floor_fade_rows(&dark, levels, ROWS);
+	for (int row = 0; row < 112; ++row)
+		CHECK_EQ(FLOOR_FADE_LEVELS - 1, levels[row]);
+	for (int row = 120; row < ROWS; ++row)
+		CHECK_EQ(0, levels[row]); // (near_floor_is_untouched's rows)
+	CHECK_EQ(FLOOR_FADE_RATIO_MAX, floor_fade_ratio(levels[0]));
+}
+
 void run_floor_fade_tests(void)
 {
+	RUN(a_dark_sky_is_all_haze);
 	RUN(the_fog_shown_is_the_one_built_for_the_picture);
 	RUN(a_late_frame_keeps_its_own_fog);
 	RUN(a_frame_without_a_rebuild_keeps_the_last);

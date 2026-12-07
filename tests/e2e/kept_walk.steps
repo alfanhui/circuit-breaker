@@ -1,0 +1,56 @@
+# Walking up to Zhou (nothing round him stops you now: you walk through him), the front light
+record
+wait_boot
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press start
+wait 2.0
+shot kwalk_00
+hold right 0.12
+wait 0.3
+shot kwalk_01
+hold up 0.12
+wait 0.3
+shot kwalk_02
+hold up 0.12
+wait 0.3
+shot kwalk_03
+hold up 0.12
+wait 0.3
+shot kwalk_04
+hold up 0.12
+wait 0.3
+shot kwalk_05
+hold up 0.12
+wait 0.3
+shot kwalk_06
+hold up 0.12
+wait 0.3
+shot kwalk_07
+hold up 0.12
+wait 0.3
+shot kwalk_08

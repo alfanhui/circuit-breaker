@@ -127,9 +127,9 @@ const warp *foot_bus_ride(void);
 // units) and its glow (0 to 256, level_body_arrival). true while the camera's behind you, outside
 // your head (draw the head); 0, 0, 256 and false once it's over
 bool foot_landing_outside(int *ahead_x, int *ahead_y, int *glow);
-// In Backup RAM's kept state (game/kept.h): the place, his form's time (fields since you came in)
-// and the rain; JO_NULL anywhere else
-const kept *foot_kept(int *fields, const kept_rain **rain);
+// In Backup RAM's kept state (game/kept.h): the place, his form's time (fields since you came in),
+// the rain and the light (kept_draw.h: KEPT_MOOD_LIGHT, or the way you face); JO_NULL anywhere else
+const kept *foot_kept(int *fields, const kept_rain **rain, int *light_yaw);
 
 // The benchmark's run (BENCH in features.h, game/bench.h): which view it's at and what each cost,
 // for main.c to show

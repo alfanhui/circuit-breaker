@@ -113,8 +113,16 @@ def build_form():
     START_X = -82.0   # (his line runs from here 170 to his right and back: centred on his spot)
     home_r[0] += START_X
     home_l[0] += START_X
-    fist_r = lambda: F.at(-1.0, 7.5, LOW + 24.0)   # fists chambered at the hips, palms up
-    fist_l = lambda: F.at(-1.0, -7.5, LOW + 24.0)
+    # Fists chambered at the hips, palms up: held against the body (F.held), CH_U up from the hips (his
+    # waist), CH_R out to the side (his torso's half width there and half a fist: character.py's
+    # chamber_side), so they rest against it whatever the stance
+    CH_U = 5.0
+    CH_R = chamber_side(CH_U)
+
+    def fist_side(sign):   # (sign: +1 his right, -1 his left)
+        return F.held(-1.0, CH_R * sign, CH_U)
+    fist_r = lambda: fist_side(1.0)
+    fist_l = lambda: fist_side(-1.0)
     # The ways a palm looks (palm_: forward, right, up in his frame), and the hands' shapes
     UP, DOWN, AHEAD = (0, 0, 1.0), (0, 0, -1.0), (1.0, 0, 0)
     IN = {'r': (0, -1.0, 0), 'l': (0, 1.0, 0)}
@@ -123,6 +131,13 @@ def build_form():
 
     def punch(s):    # a fist driven out, turning over on the way: palm down
         return {'palm_' + s: DOWN, 'grip_' + s: FIST, 'wrist_' + s: 0.0}
+
+    def kick_pitch(rise):
+        # A kicking foot pointed (the instep's kick): 50 degrees past square to its shin, toward the
+        # shin's line. fpitch is in the world (+ toes down), so it follows the leg's own rise: a
+        # leg kicked up 40 degrees with the toes pitched 50 down had its foot bent 160 against its
+        # shin (joint_report, 2026-12-03)
+        return -(rise + 40.0)
 
     def chamber(s):  # a fist back at the hip, palm up
         return {'palm_' + s: UP, 'grip_' + s: FIST, 'wrist_' + s: 0.0}
@@ -155,18 +170,18 @@ def build_form():
     F.key(0.35, hips=F.hips_over(1.0, 41.0))
     F.step('r', F.at(0, 3 * SHOE, 0, base=F.p['foot_l']), 0.45, fyaw=0.0)
     F.key(0.55, hips=F.hips_over(0.5, LOW + 1.0), knee_r=(1.0, 0.2, -1.0), knee_l=(-1.0, 0.2, -1.0),
-          hand_r=F.at(-1.0, 7.5, LOW + 24.0, base=F.mid()), hand_l=F.at(-1.0, -7.5, LOW + 24.0, base=F.mid()))
+          hand_r=fist_r(), hand_l=fist_l())
     F.key(0.3)
     # 5. Punches from the horse stance (chong quan), toward you: right, left, right (with a shout:
     #    the last held). Each one the hip and the chest turn behind it; the other fist back
     for i, (s, o) in enumerate((('r', 'l'), ('l', 'r'), ('r', 'l'))):
         sg = 1.0 if s == 'r' else -1.0
-        kw = {'hand_' + s: F.at(26.0, 0.6 * sg, LOW + 31.0), 'hand_' + o: F.at(-1.0, -7.5 * sg, LOW + 24.0),
+        kw = {'hand_' + s: F.at(26.0, 0.6 * sg, LOW + 31.0), 'hand_' + o: fist_side(-sg),
               'chest': (-14.0 * sg, 0.0), 'hips': F.hips_over(0.5, LOW), **punch(s), **chamber(o)}
         F.key(0.07 if i else 0.25, **({} if i else {'chest': (8.0, 0.0)}))   # (the first: a wind-up)
         F.key(0.13, 'snap', **kw)
         F.key(0.55 if i == 2 else 0.2)
-    F.key(0.35, hand_r=F.at(-1.0, 7.5, LOW + 24.0), hand_l=F.at(-1.0, -7.5, LOW + 24.0), chest=(0.0, 0.0),
+    F.key(0.35, hand_r=fist_r(), hand_l=fist_l(), chest=(0.0, 0.0),
           **chambered)
 
     def travel(sign):
@@ -186,7 +201,7 @@ def build_form():
               chest=(0.0, 4.0))
         # The punch with the rear hand (it goes with the hips)
         rs = 'r' if rear == 'r' else 'l'
-        kw = {'hand_' + rear: F.at(26.0, 0.0, LOW + 34.0), 'hand_' + lead: F.at(-1.0, 7.5 * ls, LOW + 26.0),
+        kw = {'hand_' + rear: F.at(26.0, 0.0, LOW + 34.0), 'hand_' + lead: fist_side(ls),
               **punch(rear), **chamber(lead)}
         F.key(0.12, 'snap', chest=(-18.0 * -ls, 4.0), **kw)
         F.key(0.45)
@@ -197,16 +212,19 @@ def build_form():
             back, front = (rear, lead) if kick == 0 else (lead, rear)
             bs = 1.0 if back == 'r' else -1.0
             fb = 0.0 if front == 'r' else 1.0
-            F.key(0.25, hips=F.hips_over(fb, LOW + 12.0), hand_r=F.at(-1.0, 7.5, LOW + 30.0),
-                  hand_l=F.at(-1.0, -7.5, LOW + 30.0), chest=(0.0, 0.0), **chambered)
+            F.key(0.25, hips=F.hips_over(fb, LOW + 12.0), hand_r=fist_r(),
+                  hand_l=fist_l(), chest=(0.0, 0.0), **chambered)
             front_foot = F.p['foot_' + front]
             # (the kicking foot turns to point the way he kicks as it lifts: left turned out, it twisted
             # 90 degrees against the shin, near the gimbal of jo's angles, and spun between keys)
             F.key(0.16, 'snap', **{'foot_' + back: F.at(10.0, 4.0 * bs, 26.0, base=front_foot),
                                     'fpitch_' + back: 40.0, 'knee_' + back: (0.0, 1.0, 0.0), 'fyaw_' + back: yaw,
                                     'hips': F.hips_over(fb, LOW + 15.0)}, feet_ease='snap')
-            F.key(0.10, 'snap', **{'foot_' + back: F.at(30.0, 3.0 * bs, 36.0, base=front_foot),
-                                    'fpitch_' + back: 60.0}, feet_ease='snap')
+            # Out: the leg straight from the hip, a little above level, the foot pointed (kick_pitch);
+            # held a moment (a kick seen, not a blur: at half speed too), then snapped back
+            F.key(0.10, 'snap', **{'foot_' + back: F.kick(back, F.p['hips'], 8.0),
+                                    'fpitch_' + back: kick_pitch(8.0)}, feet_ease='snap')
+            F.key(0.08)
             F.key(0.12, **{'foot_' + back: F.at(8.0, 4.0 * bs, 24.0, base=front_foot),
                            'fpitch_' + back: 20.0})
             land = F.at(3 * SHOE, 2.5 * bs, 0, base=front_foot)
@@ -222,7 +240,7 @@ def build_form():
             ps = 1.0 if hit == 'r' else -1.0
             F.key(0.12, 'snap', hips=F.hips_over(bb * 0.7 + (1 - bb) * 0.3, LOW + 1.0),
                   chest=(-18.0 * -ps, 4.0), **{'hand_' + hit: F.at(27.0, 0.0, LOW + 34.0),
-                                                'hand_' + back: F.at(-1.0, 7.5 * bs, LOW + 26.0),
+                                                'hand_' + back: fist_side(bs),
                                                 **punch(hit), **chamber(back)})
             F.key(0.5)
         # After two kicks the lead is the same side again. The empty stance: the weight back onto
@@ -255,7 +273,7 @@ def build_form():
         F.pivot(back, out_yaw(back, yaw), 'heel', 0.2)
         F.key(0.5, hips=F.hips_over(fb * 0.3 + (1 - fb) * 0.7, LOW + 1.0), pitch=0.0, head=(0.0, 0.0),
               **{'knee_' + back: None, 'hand_' + front: F.at(26.0, 0.0, LOW + 36.0), **palm(front, 70.0),
-                 'hand_' + back: F.at(-1.0, -7.5 * fs, LOW + 26.0), **chamber(back)})
+                 'hand_' + back: fist_side(-fs), **chamber(back)})
         F.key(0.4)
         # The jumping kick (er qi jiao): the rear foot steps through, he springs off it; the other
         # knee drives up; in the air the jumping leg snaps out high and the hand slaps its foot;
@@ -272,22 +290,32 @@ def build_form():
         F.key(0.2, 'snap', hips=up + np.array((0, 56.0, 0)) + facing(yaw)[0] * 8.0,
               **{'foot_' + drive: F.at(14.0, 4.0 * ds, 36.0, base=up), 'knee_' + drive: (0, 1.0, 0),
                  'fpitch_' + drive: 40.0, 'foot_' + back: F.at(4.0, -3.0 * ds, 12.0, base=up),
-                 'hand_r': F.at(6.0, 10.0, 80.0, base=up), 'hand_l': F.at(6.0, -10.0, 80.0, base=up),
+                 'hand_r': F.held(-2.0, 10.0, 24.0), 'hand_l': F.held(-2.0, -10.0, 24.0),   # (up: with him)
                  'palm_r': AHEAD, 'palm_l': AHEAD, 'grip_r': OPEN, 'grip_l': OPEN},
               feet_ease='snap')
         bs = 1.0 if back == 'r' else -1.0
-        F.key(0.14, 'snap', hips=up + np.array((0, 58.0, 0)) + facing(yaw)[0] * 14.0,
-              **{'foot_' + back: F.at(34.0, 2.0 * bs, 62.0, base=up), 'fpitch_' + back: 50.0,
+        # The slap: the jumping leg swung up straight from the hip, 40 degrees above level, and its
+        # hand down onto the top of its foot
+        top = up + np.array((0, 58.0, 0)) + facing(yaw)[0] * 14.0
+        slap = F.kick(back, top, 40.0)
+        F.key(0.14, 'snap', hips=top,
+              **{'foot_' + back: slap, 'fpitch_' + back: kick_pitch(40.0),
                  'knee_' + back: (0, 1.0, 0), 'foot_' + drive: F.at(12.0, 4.0 * ds, 30.0, base=up),
-                 'hand_' + back: F.at(32.0, 2.0 * bs, 66.0, base=up), 'hand_' + drive: F.at(-6.0, 12.0 * ds, 70.0, base=up),
+                 'hand_' + back: slap + np.array((0, 3.0, 0)), 'hand_' + drive: F.at(-6.0, 12.0 * ds, 70.0, base=up),
                  'palm_' + back: DOWN, 'palm_' + drive: DOWN},
               feet_ease='snap')
         landing = F.at(3.0 * SHOE, 0.0, 0, base=up)
-        F.key(0.22, hips=landing + np.array((0, 34.0, 0)),
+        # The slapped leg swings down straight first, past level (its knee forward again), as he
+        # drops: straight from the slap to the landing, its ankle passed close by the hip and the leg
+        # folded with the knee still up, the thigh pointing nearly straight up (joint_report)
+        down = top + (landing + np.array((0, 34.0, 0)) - top) * 0.45
+        F.key(0.10, hips=down, **{'foot_' + back: F.kick(back, down, -35.0, 0.95), 'fpitch_' + back: kick_pitch(-35.0),
+                                  'knee_' + back: None}, feet_ease='smooth')
+        F.key(0.12, hips=landing + np.array((0, 34.0, 0)),
               **{'foot_' + drive: landing + facing(yaw)[1] * (5.0 * ds) + np.array((0, ANKLE_Y, 0)),
                  'foot_' + back: landing + facing(yaw)[1] * (-5.0 * ds) - facing(yaw)[0] * 6.0 + np.array((0, 12.0, 0)),
-                 'fpitch_' + drive: 0.0, 'fpitch_' + back: 20.0, 'knee_' + drive: None,
-                 'hand_r': F.at(6.0, 12.0, 50.0, base=landing), 'hand_l': F.at(6.0, -12.0, 50.0, base=landing),
+                 'fpitch_' + drive: 0.0, 'fpitch_' + back: 20.0, 'knee_' + drive: None, 'knee_' + back: None,
+                 'hand_r': F.held(6.0, 12.0, 16.0), 'hand_l': F.held(6.0, -12.0, 16.0),   # (out for balance: with him as he turns)
                  'grip_r': RELAXED, 'grip_l': RELAXED})
         F.step(back, landing + facing(yaw)[1] * (-5.0 * ds) - facing(yaw)[0] * 6.0, 0.15, fyaw=yaw,
                **{'fpitch_' + back: 0.0, 'knee_' + back: None})
@@ -302,14 +330,14 @@ def build_form():
         F.step(wide, F.at(0, (3 * SHOE) * (1 if wide == 'r' else -1), 0, yaw=0.0, base=F.p['foot_' + stay]), 0.35,
                fyaw=0.0)
         F.key(0.5, hips=F.hips_over(0.5, LOW + 1.0), knee_r=(1.0, 0.2, -1.0), knee_l=(-1.0, 0.2, -1.0),
-              hand_r=F.at(-1.0, 7.5, LOW + 25.0, yaw=0.0), hand_l=F.at(-1.0, -7.5, LOW + 25.0, yaw=0.0),
+              hand_r=fist_r(), hand_l=fist_l(),   # (held: facing you, as he is now)
               chest=(0.0, 0.0), pitch=0.0, **chambered)
         # The double punch toward you, held, breathing
         F.key(0.1, chest=(0.0, -4.0))
         F.key(0.14, 'snap', hand_r=F.at(24.0, 4.0, LOW + 30.0), hand_l=F.at(24.0, -4.0, LOW + 30.0),
               chest=(0.0, 3.0), **punch('r'), **punch('l'))
         F.key(0.9, hips=F.hips_over(0.5, LOW + 0.5))
-        F.key(0.3, hand_r=F.at(-1.0, 7.5, LOW + 25.0), hand_l=F.at(-1.0, -7.5, LOW + 25.0),
+        F.key(0.3, hand_r=fist_r(), hand_l=fist_l(),
               chest=(0.0, 0.0), **chambered)
 
     travel(+1)
@@ -354,6 +382,10 @@ def frog_buttons(m, bone):
 def main():
     build('zhou', form=build_form, extras=frog_buttons, actions_dir=os.path.join(HERE, 'zhou_mh', 'actions'),
           jom='ZHOU.JOM', argv=sys.argv)
+    # His shadow's stand-in (cd/ZHOUSH.JOM), from what was just written: the same skeleton, always
+    if '--no-convert' not in sys.argv:
+        import make_zhou_shadow
+        make_zhou_shadow.main()
 
 
 if __name__ == '__main__':

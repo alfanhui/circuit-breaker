@@ -83,6 +83,9 @@ int view_look_pitch(void);
 // How high the floor's grid (VDP2) lies: 0 riding, the arena's floor; on foot, far below, as the
 // ground under Work RAM's city (city.h: CITY_GROUND), the towers' feet
 int view_ground_height(void);
+// Backup RAM's kept state (main.c, draw_kept): its floor at ground (world z) is the ground, and the
+// fog's built for it with no sky (on: true going in, false coming out)
+void view_set_kept_floor(bool on, int ground);
 // Shake the camera: a jolt of this strength (jo_angle) that dies away (game/camera_shake.h).
 // In iso it's half the size: the whole arena swinging is too much
 void view_shake(int strength);

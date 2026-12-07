@@ -1201,6 +1201,9 @@ static kept the_kept;
 static kept_rain *kept_rain_now = JO_NULL; // from the heap while you're there (1 KB)
 static bool in_kept = false;
 static int kept_fields = 0; // since you came in: his form's time (60 a second)
+// The light on him: true, from behind you (to see what he's doing); false, his own (the mood).
+// X switches it there (walk_step: elsewhere X picks a target, and there are none here)
+static bool kept_front_light = true;
 
 static void kept_leave(void)
 {
@@ -1228,7 +1231,7 @@ static void kept_enter(void)
 	corridor_meshes_release(); // the city's memory, freed: it's not drawn here
 	in_kept = true;			   // (from here a leave takes the city back)
 	kept_rain_now = (kept_rain *)jo_malloc(sizeof(kept_rain));
-	if (kept_rain_now == JO_NULL || !kept_draw_take(&the_kept))
+	if (kept_rain_now == JO_NULL || !kept_draw_take())
 	{
 		kept_leave(); // no room, or no model on the disc: back to the city, where you were
 		return;
@@ -1252,12 +1255,13 @@ static void kept_step(void)
 	++kept_fields;
 }
 
-const kept *foot_kept(int *fields, const kept_rain **rain)
+const kept *foot_kept(int *fields, const kept_rain **rain, int *light_yaw)
 {
 	if (!in_kept || !view_is_on_foot())
 		return JO_NULL;
 	*fields = kept_fields;
 	*rain = kept_rain_now;
+	*light_yaw = kept_front_light ? player_feet.yaw : KEPT_MOOD_LIGHT;
 	return &the_kept;
 }
 
@@ -1410,7 +1414,9 @@ static void walk_step(unsigned short struck)
 	watchdog_targets_follow(); // where they've flown to (last frame's move)
 #endif
 	target_frame(&feet_lock, &feet_targets, &eye, &feet_area); // let go of one out of reach
-	if (struck & DIGI_X)
+	if (in_kept && (struck & DIGI_X))
+		kept_front_light = !kept_front_light; // (Backup RAM: his light, not a target)
+	else if (struck & DIGI_X)
 		target_press_side(&feet_lock, &feet_targets, &eye, &feet_area, -1);
 	if (struck & DIGI_Z)
 		target_press_side(&feet_lock, &feet_targets, &eye, &feet_area, 1);

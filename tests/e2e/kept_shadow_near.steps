@@ -1,0 +1,56 @@
+# Close to him in his own light (X): its shadow falls south, toward you as you come in. Walked up
+# onto it and to his feet: the stand-in's quads under and behind the camera (VDP1's fill, the near
+# plane). Read busy, over, late and fps in each shot
+wait_boot
+press start
+wait 0.6
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press r
+wait 1.5
+press start
+wait 3.0
+press x
+wait 0.5
+shot knear_0
+hold right 0.12
+wait 0.3
+shot knear_1
+hold up 0.12
+wait 0.3
+shot knear_2
+hold up 0.12
+wait 0.3
+shot knear_3
+hold up 0.12
+wait 0.3
+shot knear_4
+hold up 0.12
+wait 0.3
+shot knear_5
+hold up 0.12
+wait 0.3
+shot knear_6
+hold up 0.12
+wait 0.3
+shot knear_7

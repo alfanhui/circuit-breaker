@@ -21,15 +21,13 @@ bool kept_area(const kept *k, walker_area *area)
 	const int top = k->floor_z + KEPT_WALL_HIGH;
 
 	walker_area_clear(area);
-	// The floor, then its four walls outside it (each a block too high to vault or climb), then the
-	// stage he moves along: a block on the floor, as high
+	// The floor, then its four walls outside it (each a block too high to vault or climb). Nothing
+	// round him: you walk up to him and through him (a block round his line kept you 34 off)
 	return walker_area_add_roof(area, x0, y0, x1, y1, k->floor_z) &&
 		   walker_area_add_roof(area, x0 - KEPT_WALL, y0 - KEPT_WALL, x0, y1 + KEPT_WALL, top) &&
 		   walker_area_add_roof(area, x1, y0 - KEPT_WALL, x1 + KEPT_WALL, y1 + KEPT_WALL, top) &&
 		   walker_area_add_roof(area, x0, y0 - KEPT_WALL, x1, y0, top) &&
-		   walker_area_add_roof(area, x0, y1, x1, y1 + KEPT_WALL, top) &&
-		   walker_area_add_roof(area, k->centre.x - KEPT_STAGE, k->centre.y - KEPT_CLEAR, k->centre.x + KEPT_STAGE,
-								k->centre.y + KEPT_CLEAR, top);
+		   walker_area_add_roof(area, x0, y1, x1, y1 + KEPT_WALL, top);
 }
 
 // The next random number (a linear congruential generator, as warp.c's)
@@ -41,7 +39,7 @@ static unsigned int next_random(kept_rain *r)
 
 // A place round a point, from -RADIUS to RADIUS - 1 each way: 9 bits of a random number each (the
 // radius is 256: a mask and a subtraction, no division). Round him, a quarter of that (two bits
-// fewer: the light's pool, 64)
+// fewer: 64, inside the light's pool)
 static void scatter(kept_rain *r, kept_drop *d, world_point round, bool in_pool)
 {
 	const unsigned int n = next_random(r);

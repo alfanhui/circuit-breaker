@@ -26,3 +26,5 @@ cl /nologo /W4 /WX /Fobuild\ /Febuild\tests.exe %SOURCES% || EXIT /B 1
 build\tests.exe || EXIT /B 1
 REM The film checker's own tests (tests/e2e/glitch.py, SG-6): Python's standard library only
 python e2e\test_glitch.py || EXIT /B 1
+REM His shadow's stand-in (tools/make_zhou_shadow.py): his skeleton, its sides facing out
+python test_zhou_shadow.py || EXIT /B 1

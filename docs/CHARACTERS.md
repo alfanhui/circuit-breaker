@@ -18,7 +18,16 @@ make_blend.py ──> zhou.blend ──(you edit in Blender)──> export.py �
               │  <──── zhou_mh/actions/*.json <── actions.py <── zhou.blend's actions
               ▼                                   (his moves animated in Blender)
      tools/zhou/zhou.obj + .json ──> jo_model.py ──> cd/ZHOU.JOM ──> compile.bat ──> game.iso
+              │
+              └──> make_zhou_shadow.py ──> jo_model.py ──> cd/ZHOUSH.JOM (his shadow's stand-in)
 ```
+
+- **`tools/make_zhou_shadow.py`**: his shadow's model, run by `make_zhou.py` at its end. One box
+  per part of his body (19 boxes, 76 quads, 6.5 KB) on the same 25 bones, no animations: the game
+  draws it in ZHOU.JOM's pose, squashed flat along the light, in VDP2's shadow colour
+  (`kept_draw.c`). Change his skeleton and the two are made again together; the game checks the
+  bone counts match and draws no shadow if they don't. Another character needs its own (the script
+  reads `tools/zhou/` for now).
 
 - **`tools/zhou_mh/zhou.blend`**: the source of truth. His body (`zhou_body`), his skeleton
   (`zhou_rig`) and MakeHuman's hidden base mesh (`Human`). Edit this one.
@@ -140,6 +149,13 @@ so half bright can go both darker and lighter.
     Then Pause > Jump to > Xuefeng, or film him: `tests\e2e\run_e2e.ps1 -Steps kept_close.steps`. The
     debug line shows `fps` (30 every second) and `cpu` (keep under ~80 %).
 
+    **Watching him there:** you start 160 units in front of him (`KEPT_START`, `src/game/kept.h`)
+    and can walk right up to him, round him and through him (nothing stops you: you don't touch him). He plays at half speed (`ZHOU_SLOW_SHIFT 1` in
+    `src/kept_draw.c`; 0 is his real speed). The light comes from behind you, wherever you
+    stand, so you see what he's doing; **X** switches to his own light (high and behind him,
+    the mood) and back. Films: `kept_view.steps` (both lights), `kept_whole.steps` (his whole
+    form, every 7.5 s).
+
 ## Changing his shape with MakeHuman's sliders
 
 `SLIDERS` in `make_blend.py`: gender, age, muscle, weight, height, proportions, race (each 0 to 1).
@@ -195,6 +211,41 @@ shoulder (MakeHuman's clavicle) is a bone of its own, so a raised arm can lift i
 fingers are one bone a hand, the thumb stays with the hand. In the written moves the shoulders
 shrug by themselves (`character.py`, `shrug`: 30 % of the arm's rise, 30 degrees at most); in
 Blender, pose the clavicle yourself.
+
+**Hands against the body** (written moves): a hand that strikes is a place in the world
+(`F.at(forward, right, up)`, up from the floor). A hand held to the body (a fist chambered at the
+hip, arms out for balance) is `F.held(forward, right, up)`, up from the **hips**: it goes where
+the hips go, as he sinks into a stance, shifts his weight or turns. The chamber's sideways
+distance comes from the body (`chamber_side`: the torso's half width there and half a fist), so it
+fits another character. Between keys a hand goes round the torso, not through it (`clear_path`).
+An elbow left to choose its way follows the chest at each key; a knee always bends forward
+(`knee_ahead`). The build measures how far each hand (and the forearm by the wrist) goes into the
+torso (`hand_depths`; `python tools/hand_check.py` lists it by the form's lines): a key pose with a
+hand in the body stops the build; a moment between keys is told.
+
+**Joints' limits:** the build also tells each joint turned past a trained body's range
+(`JOINT_LIMITS` in `character.py`: swing and twist against the parent, a hinge bent the wrong way),
+for the written form and for each Blender move. It's told, not yet stopping the build. Found on
+the first run (2026-12-02), and checked: a knee bent backward for a tenth of a second landing the
+jumping kick (fixed: `knee_ahead`, which takes the knee's forward from his hips, not from the
+foot's way; no knee in the form bends backward now). Fixed on 2026-12-03:
+- **The forearms:** the palm's way was all put in the forearm's turn, wound up to -540 degrees.
+  `palm_twist` now keeps it within a real forearm's range (`FOREARM_TWIST`, 95 each way): the
+  palm a little wrong rather than a twisted wrist.
+- **The kicks:** they lifted the knee only. `F.kick(side, hips, rise)` puts the foot a straight
+  leg's length from the **hip joint** (`hip_joint`), `rise` degrees above level, and the foot
+  points its shin's way (`kick_pitch` in `make_zhou.py`). A foot in the air goes round the hip
+  between keys (`swing_foot`), not in a straight line that folds the knee. The snap kick is held
+  out a moment (seen, not a blur); the jumping kick swings its leg down before landing. In
+  Mednafen (`tests/e2e/kept_kicks.steps`, read from its film with `tests/e2e/film_frames.py`):
+  knee up, the leg straight out at hip height, back.
+
+- **The thigh's limit** is 150 degrees of swing (was 135): a trained kick goes past the hips.
+
+Still open (reported, not yet confirmed by eye): in the jumping kick an upper arm rolled ~180
+(20.25 s); pivoting out of the drop stance a foot ~110 degrees off its shin (18.8 s, form line
+273); an elbow at 151 (limit 150). Between keys a
+hand still goes up to 2.5 units into the body (form lines 256 and 274).
 
 ### Animating in Blender
 

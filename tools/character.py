@@ -446,11 +446,18 @@ CURL_OPEN = -5.0     # grip 0: the fingers straight, a little back (a palm strik
 CURL_FIST = 160.0    # grip 1: folded back against the palm (one bone for all three of a finger's
 
 
+FOREARM_TWIST = 95.0   # degrees the forearm turns each way from its rest (the palm looking in, at
+                       # his thigh): palm down (pronation) one way, palm up (supination) the other
+
+
 def palm_twist(R, s, palm, prev, medial):
     """The twist (degrees about the forearm) that turns the palm to look the way palm says (world),
-    as near as the forearm lets it: the nearest to prev (the last key's), whole turns added or
-    taken. A half turn either way (a punch's corkscrew from palm up to palm down) goes the way a
-    forearm does: through the palm looking in, toward his middle (medial)"""
+    as near as the forearm lets it: measured from its rest (the palm looking in), within
+    FOREARM_TWIST either way. A punch's corkscrew, palm up at the hip to palm down at the end, is
+    the forearm's whole range, through the palm looking in (medial). Once, the twist was kept
+    nearest the last key's, whole turns added: punch after punch it wound on, to -540 (the hand a
+    turn and a half round on its forearm, 180 from its rest: joint_report, 2026-12-02). A palm the
+    forearm can't turn to gets as near as it can (the end of its range nearest the last key's)"""
     fd = R['fore_' + s] @ FORE_AXIS[s]
     pn0 = R['fore_' + s] @ hand_axes(s)[1]
     pn0 = unit(pn0 - fd * np.dot(pn0, fd))
@@ -460,13 +467,13 @@ def palm_twist(R, s, palm, prev, medial):
         return prev
     want = unit(want)
     t = math.degrees(math.atan2(float(np.dot(fd, np.cross(pn0, want))), float(np.dot(pn0, want))))
-    t += round((prev - t) / 360.0) * 360.0
-    if abs(t - prev) > 150.0:
-        other = t - 360.0 if t > prev else t + 360.0
-        def mid_in(tt):
-            return float(np.dot(axis_rot(fd, (prev + tt) / 2) @ pn0, medial))
-        if mid_in(other) > mid_in(t):
-            t = other
+    if abs(t) > FOREARM_TWIST:
+        # (past the range: its nearer end. Near a half turn both ends are as near: the side the
+        # last key was on, so the hand doesn't swing across the range for nothing)
+        if 180.0 - abs(t) < 20.0 and prev:
+            t = math.copysign(FOREARM_TWIST, prev)
+        else:
+            t = math.copysign(FOREARM_TWIST, t)
     return t
 
 
@@ -476,6 +483,31 @@ def palm_twist(R, s, palm, prev, medial):
 
 
 
+
+
+KNEE_AHEAD = 0.3   # (how far ahead of the leg's line a knee's way must at least lean: its cosine)
+
+
+def knee_ahead(pole, hip, ankle, right):
+    """A knee's way, kept to the front of the leg: a knee bends forward, never back. The front of a
+    leg is its line turned a quarter turn forward about the hip's own across (right: the way its
+    foot points' right): ahead for a leg standing under the hip, up for one kicked out ahead, back
+    for one raised overhead. Square to the leg's line (only that part counts in two_bone), the way
+    given made to lean at least KNEE_AHEAD to that front, more only as far as it falls short (so it
+    never jumps). A knee told "up" for a kick pointed backward as the foot came down under the hip,
+    and for a tenth of a second on landing it bent the wrong way (joint_report, 2026-12-02). The
+    first rule took "ahead" as the way the foot points, which for a leg kicked out ahead is down
+    across it: the slap kick's knee bent backward (2026-12-03). A leg out to the side has no front
+    to speak of (right along it): the rule fades out there"""
+    dn = unit(ankle - hip)
+    q = pole - dn * np.dot(pole, dn)
+    front = np.cross(right, dn)
+    weight = min(1.0, max(0.0, (float(np.linalg.norm(front)) - 0.2) / 0.3))
+    if np.linalg.norm(q) < 1e-6 or weight == 0.0:
+        return pole
+    q, front = unit(q), unit(front)
+    short = KNEE_AHEAD - float(np.dot(q, front))
+    return q + front * short * 1.5 * weight if short > 0 else pole
 
 
 def two_bone(root, target, a, b, pole):
@@ -528,6 +560,15 @@ def lerp_pose(a, b, t, tf):
             p[k] = y if tt > 0.5 else x
         else:
             p[k] = np.asarray(x, float) + (np.asarray(y, float) - np.asarray(x, float)) * tt
+    # A hand held against the body at both ends (Form.held) goes with the body in between: its place
+    # blended in the body's frame, not the world's. Blended in the world, a fist at the hip cut a
+    # chord through his belly as he turned 90 degrees into a stance (hand_depths: 4.8 units deep)
+    for s in 'rl':
+        ha, hb = a.get('hold_' + s), b.get('hold_' + s)
+        if ha is not None and hb is not None:
+            f, r, u = (ha.f + (hb.f - ha.f) * t, ha.r + (hb.r - ha.r) * t, ha.u + (hb.u - ha.u) * t)
+            fwd, right = facing(p['yaw'])
+            p['hand_' + s] = p['hips'] + fwd * f + right * r + np.array((0, u, 0))
     return p
 
 
@@ -597,6 +638,7 @@ def solve(pose):
         hip = place('hips', JA['thigh_' + s])
         fwd, right = facing(pose['fyaw_' + s])
         pole = np.asarray(pose['knee_' + s], float) if pose['knee_' + s] is not None else fwd + np.array((0, 0.3, 0))
+        pole = knee_ahead(pole, hip, np.asarray(pose['foot_' + s], float), right)
         knee, ankle, miss[s], hinge = two_bone(hip, np.asarray(pose['foot_' + s], float), THIGH, SHIN, pole)
         R['thigh_' + s], R['shin_' + s] = limb_rotations(hip, knee, ankle, JA['thigh_' + s], JA['shin_' + s],
                                                          JA['foot_' + s], hinge, np.array((-1.0, 0, 0)))
@@ -647,15 +689,150 @@ BALL_FRONT = 6.5
 # LOW: the hips' height with the thighs level (the knee's, and a bit: setup())
 
 
+def hip_joint(hips, yaw, side):
+    """Where a hip's joint is, for hips at a place and facing yaw (their lean left out)"""
+    fwd, right = facing(yaw)
+    off = JA['thigh_' + side] - PIVOT['hips']     # (from the hips', at rest: x right, -z ahead)
+    return np.asarray(hips, float) + right * off[0] + np.array((0, off[1], 0)) - fwd * off[2]
+
+
+def swing_foot(p0, p1, p, s, tf):
+    """A foot off the ground between two keys (a kick, not a step): round its hip, as a leg moves,
+    not in a straight line: its way from the hip turned from one key's to the other's (the shortest
+    turn, tf of it), its distance blended. In a straight line from tucked behind him to the slap
+    kick's height in front, the ankle passed by the hip and the leg folded, the thigh pointing
+    nearly straight up (joint_report, 2026-12-03)"""
+    a = np.asarray(p0['foot_' + s], float) - hip_joint(p0['hips'], p0['yaw'], s)
+    b = np.asarray(p1['foot_' + s], float) - hip_joint(p1['hips'], p1['yaw'], s)
+    la, lb = float(np.linalg.norm(a)), float(np.linalg.norm(b))
+    if la < 1e-6 or lb < 1e-6:
+        return
+    ang = math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(a, b)) / (la * lb)))))
+    if ang < 1.0:
+        return
+    axis = unit(np.cross(a, b)) if np.linalg.norm(np.cross(a, b)) > 1e-9 else None
+    if axis is None:
+        return
+    d = axis_rot(axis, ang * tf) @ (a / la)
+    p['foot_' + s] = hip_joint(p['hips'], p['yaw'], s) + d * (la + (lb - la) * tf)
+
+
+class Held:
+    """A hand held against the body (Form.held): f forward, r to his right, u up, from his hips"""
+    def __init__(self, f, r, u):
+        self.f, self.r, self.u = float(f), float(r), float(u)
+
+
+def torso_reach(u, f, r):
+    """How far out the torso reaches from its middle, u up from the hips, the way (f forward, r to
+    his right) points: from his rest shape (torso_profile), the farthest of its points within 35
+    degrees of that way. And the middle (forward, right) it's measured from"""
+    torso, _, _ = torso_profile()
+    y = PIVOT['hips'][1] + u
+    sl = torso[np.abs(torso[:, 1] - y) < 1.5]
+    if len(sl) < 6:
+        return 0.0, (0.0, 0.0)
+    c = np.array((-sl[:, 2].mean(), sl[:, 0].mean()))    # (forward is -z at rest, his right +x)
+    v = np.array((f, r)) - c
+    d = float(np.linalg.norm(v))
+    if d < 1e-6:
+        v, d = np.array((1.0, 0.0)), 1.0
+    w = np.column_stack((-sl[:, 2], sl[:, 0])) - c
+    wl = np.linalg.norm(w, axis=1)
+    near = (w @ (v / d)) > wl * math.cos(math.radians(35.0))
+    return (float((w[near] @ (v / d)).max()) if near.any() else 0.0), (float(c[0]), float(c[1]))
+
+
+PATH_CLEAR = 2.4   # (units past half a fist: the hand turns on the way too, and its knuckles reach further)
+
+
+def body_place(p, s):
+    """Where a hand is in his body's frame (forward, right, up from the hips)"""
+    fwd, right = facing(p['yaw'])
+    rel = np.asarray(p['hand_' + s], float) - np.asarray(p['hips'], float)
+    return np.array((rel @ fwd, rel @ right, rel[1]))
+
+
+def clear_path(p, t=0.5, moving=('r', 'l')):
+    """Between two keys (t of the way): a wrist whose straight way from one to the other passes
+    through the torso goes round it instead, pushed out from the torso's middle to clear it by half
+    a fist and a little (a fist from the hip to the salute before the chest went 2 units into his
+    chest on the way, 2026-12-02). Only hands that move against the body between the two keys
+    (moving): pushed out to the full margin all the way, a fist held at the hip jumped 1.8 units
+    out on the frame after each key and back in on the key. And the margin past the chamber's own
+    eases in and out with t (none at the keys), so nothing jumps there either. The keys themselves
+    aren't moved: where a key puts a hand is the form's"""
+    torso, _, hands = torso_profile()
+    hp = hands['r'][0][1]
+    fist = float(hp[:, 2].max() - hp[:, 2].min()) / 2.0
+    fwd, right = facing(p['yaw'])
+    hips = np.asarray(p['hips'], float)
+    for s in moving:
+        rel = np.asarray(p['hand_' + s], float) - hips
+        f, r, u = float(rel @ fwd), float(rel @ right), float(rel[1])
+        reach, c = torso_reach(u, f, r)
+        if reach <= 0.0:
+            continue
+        v = np.array((f - c[0], r - c[1]))
+        d = float(np.linalg.norm(v))
+        need = reach + fist + 0.6 + (PATH_CLEAR - 0.6) * 4.0 * t * (1.0 - t)
+        if d >= need or d < 1e-6:
+            continue
+        f2, r2 = np.array(c) + v / d * need
+        p['hand_' + s] = hips + fwd * f2 + right * r2 + np.array((0, u, 0))
+
+
+def chamber_side(u, clear=0.6):
+    """How far to his side a wrist goes for its fist to rest against the body (a fist chambered at
+    the hip, palm up), u up from the hips: the torso's half width at that height, half a fist's
+    width (the hand across the knuckles: its fist lies flat, palm up), and clear. From his own mesh:
+    another character's body gives its own (Zhou's 7.5, by eye for the old body, left half of each
+    fist inside the MakeHuman one's waist: hand_depths)"""
+    torso, _, hands = torso_profile()
+    y = PIVOT['hips'][1] + u
+    sl = torso[np.abs(torso[:, 1] - y) < 1.5]
+    half = float(np.abs(sl[:, 0]).max())
+    hp = hands['r'][0][1]                                 # (the hand's own points, at rest)
+    fist = float(hp[:, 2].max() - hp[:, 2].min()) / 2.0   # (its width, knuckle to knuckle: z at rest)
+    return half + fist + clear
+
+
 class Form:
     def __init__(self):
-        self.p = {k: None for k in POSE_KEYS + ('palm_r', 'palm_l')}
+        self.p = {k: None for k in POSE_KEYS + ('palm_r', 'palm_l', 'hold_r', 'hold_l')}
+        self.auto_elbow = {'r': True, 'l': True}   # (poles(): an elbow left to choose its way)
         self.poses = []    # (seconds to get there, ease, pose, feet's ease)
         self.where = []    # the line of build_form each pose came from
 
     def set(self, **kw):
         for k, v in kw.items():
+            if k in ('elbow_r', 'elbow_l'):
+                self.auto_elbow[k[-1]] = v is None
+            if k in ('hand_r', 'hand_l'):
+                # A hand: a place in the world (a strike's target: it stays there), or held against
+                # the body (it goes where the hips go: hold())
+                self.p['hold_' + k[-1]] = v if isinstance(v, Held) else None
+                if isinstance(v, Held):
+                    continue
             self.p[k] = v if not isinstance(v, (tuple, list)) else np.array(v, float)
+        self.hold()
+
+    def held(self, f, r, u):
+        """A hand held against the body, f forward, r to his right, u up from his hips (not from the
+        floor): a fist chambered at the hip stays at the hip as he sinks into a stance or shifts his
+        weight. Given as F.at's floor heights, the chamber was at his waist standing and at his chest
+        in the horse stance, and a hand left where it was as the hips moved over a foot ended up in
+        his belly (the user, 2026-12-02: "some moves make the hands merge into the body")"""
+        return Held(f, r, u)
+
+    def hold(self):
+        """Each held hand to where the hips are now (the yaw his too)"""
+        for s in 'rl':
+            h = self.p['hold_' + s]
+            if h is None or self.p['hips'] is None:
+                continue
+            fwd, right = facing(self.p['yaw'])
+            self.p['hand_' + s] = np.asarray(self.p['hips'], float) + fwd * h.f + right * h.r + np.array((0, h.u, 0))
 
     def ground(self):
         h = self.p['hips']
@@ -666,6 +843,16 @@ class Form:
         fwd, right = facing(self.p['yaw'] if yaw is None else yaw)
         base = self.ground() if base is None else np.asarray(base, float)
         return base + fwd * f + right * r + np.array((0, u, 0))
+
+    def kick(self, side, hips, rise, stretch=0.97):
+        """Where an ankle goes for a kick: the leg stretched (stretch of its whole length) from its
+        hip, straight ahead the way he faces, rise degrees above level. hips: where the hips are in
+        that key (given with it). A kick's foot placed from the standing foot (F.at) left the knee
+        bent 77 degrees at its furthest (the user, 2026-12-03: "only lifts his knee")"""
+        fwd, _ = facing(self.p['yaw'])
+        hip = hip_joint(hips, self.p['yaw'], side)
+        a = math.radians(rise)
+        return hip + (fwd * math.cos(a) + np.array((0, math.sin(a), 0))) * stretch * (THIGH + SHIN)
 
     def mid(self, t=0.5):
         """Between his feet on the ground: 0 the right, 1 the left"""
@@ -714,7 +901,11 @@ class Form:
         for s in 'rl':
             if self.p['knee_' + s] is None:
                 self.p['knee_' + s] = facing(self.p['fyaw_' + s])[0] + np.array((0, 0.3, 0))
-            if self.p['elbow_' + s] is None:
+            # An elbow left to choose: its way from the chest as it is at each key (back, down and
+            # out). Worked out once and kept, it stayed in the world's axes: after he turned 90
+            # degrees into a stance it pointed out to his side, and the chambered fist turned in
+            # with the forearm, 2.2 units into his waist (hand_depths, 2026-12-02)
+            if self.p['elbow_' + s] is None or self.auto_elbow[s]:
                 self.p['elbow_' + s] = R['chest'] @ np.array((0.4 if s == 'r' else -0.4, -0.6, 1.0))
 
     def palms(self):
@@ -732,6 +923,7 @@ class Form:
         self.set(**kw)
         self.poles()
         self.reach()
+        self.hold()    # (after reach: it can move the hips)
         self.palms()
         self.poses.append((secs, ease, {k: v for k, v in self.p.items() if not k.startswith('fixed_')},
                            feet_ease or ease))
@@ -896,6 +1088,9 @@ def sample_form(F):
             t = eased((k + 1) / n, ease)
             tf = eased((k + 1) / n, fease)
             p = lerp_pose(p0, p1, t, tf)
+            if k + 1 < n:   # (on the way: round the body, not through it)
+                clear_path(p, (k + 1) / n, [s for s in 'rl' if
+                                            np.linalg.norm(body_place(p1, s) - body_place(p0, s)) > 0.5])
             for s in 'rl':
                 p['foot_' + s] = foot_path(np.asarray(p0['foot_' + s], float), np.asarray(p1['foot_' + s], float), tf,
                                            fease == 'step')
@@ -903,6 +1098,10 @@ def sample_form(F):
                     fixed, along = p1['fixed_' + s]
                     f, _ = facing(p['fyaw_' + s])
                     p['foot_' + s] = np.array((fixed[0], ANKLE_Y, fixed[2])) + f * along
+            if fease != 'step' and k + 1 < n:
+                for s in 'rl':   # (a kick's foot: round its hip)
+                    if max(p0['foot_' + s][1], p1['foot_' + s][1]) > ANKLE_Y + 8.0 and 'fixed_' + s not in p1:
+                        swing_foot(p0, p1, p, s, tf)
             planted = {s: ((not moved[s]) or 'fixed_' + s in p1) and p0['foot_' + s][1] < ANKLE_Y + 0.5 for s in 'rl'}
             # (a pivot keeps its heel or ball: checked as planted at that point, see check_feet)
             frames.append((p, planted, i))
@@ -1029,6 +1228,99 @@ SLIDE_MAX = 1.1         # a planted foot's heel or ball, units a frame (a unit's
 CLOTH_TURN_MAX = 125.0  # degrees a cloth bone may turn between two keys (a snap kick flings its flap that fast)
 
 
+# ---------------------------------------------------------------------------------------------
+# The hands against the body: how far a hand goes into the torso. The form gives each wrist a place
+# to reach (a fist chambered at the hip, a salute before the chest), but the hand round the wrist
+# has a size of its own: a wrist placed just outside the hip left half the fist inside it (the
+# user, 2026-12-02: "some moves make the hands merge into the body")
+# ---------------------------------------------------------------------------------------------
+TORSO_BONES = ('hips', 'waist', 'chest')   # (the lapel's points are the waist's heights: see torso_profile)
+HAND_DEEP_MAX = 0.5     # units a hand may go into the torso (~1 cm: the slices' own roughness)
+_TORSO = None
+
+
+def torso_profile():
+    """The torso at rest, for hand_depths: its points (hips, waist, lapel, chest), each torso bone's
+    heights (the lapel's go with the waist's: its bone turns as the chest's, near enough), and each
+    hand's points (hand_ and fing_, and the forearm's by the wrist), each with its bone"""
+    global _TORSO
+    if _TORSO is None:
+        m = build_mesh()
+        pts = {g[0]: np.array(g[1]) for g in m.groups if g[1]}
+        torso = np.vstack([pts[b] for b in ('hips', 'waist', 'lapel', 'chest')])
+        top = {'hips': float(pts['hips'][:, 1].max()) - 0.1, 'waist': float(pts['lapel'][:, 1].max()),
+               'chest': float(pts['chest'][:, 1].max())}
+        spans = {'hips': (float(pts['hips'][:, 1].min()), top['hips']), 'waist': (top['hips'], top['waist']),
+                 'chest': (top['waist'], top['chest'])}
+        # (and the forearm's half by the wrist: a chambered forearm lies along his flank. Its half
+        # by the elbow may touch the body, as a real one does)
+        hands = {s: [(b, pts[b]) for b in ('hand_' + s, 'fing_' + s)] for s in 'rl'}
+        for s in 'rl':
+            fp = pts['fore_' + s]
+            near = np.linalg.norm(fp - JA['hand_' + s], axis=1) < FORE / 2.0
+            hands[s].append(('fore_' + s, fp[near]))
+        _TORSO = (torso, spans, hands)
+    return _TORSO
+
+
+def depth_inside(torso, q, slab=1.5, cone=math.radians(35.0)):
+    """How far rest points q (n x 3) are inside the torso (0: outside): the slice of the torso at
+    each one's height (slab thick), its middle, and how far out the torso reaches that way round
+    (its farthest point within cone of that direction)"""
+    out = np.zeros(len(q))
+    for i, x in enumerate(q):
+        sl = torso[np.abs(torso[:, 1] - x[1]) < slab]
+        if len(sl) < 6:
+            continue
+        c = sl[:, [0, 2]].mean(0)
+        v = x[[0, 2]] - c
+        d = float(np.linalg.norm(v))
+        if d < 1e-6:
+            out[i] = 99.0
+            continue
+        u = v / d
+        w = sl[:, [0, 2]] - c
+        wl = np.linalg.norm(w, axis=1)
+        near = (w @ u) > wl * math.cos(cone)
+        if not near.any():
+            continue
+        reach = float((w[near] @ u).max())
+        out[i] = max(0.0, reach - d)
+    return out
+
+
+def hand_depths(frames, every=1):
+    """Through frames (sample_form's: a pose each), how far each hand goes into the torso: for each
+    hand its deepest (depth, frame), and 'all': every frame where one goes in more than
+    HAND_DEEP_MAX, as (frame, side, depth)"""
+    torso, spans, hands = torso_profile()
+    worst = {'r': (0.0, 0), 'l': (0.0, 0), 'all': []}
+    eye = np.eye(3)
+    for fi in range(0, len(frames), every):
+        R, root, place, _ = solve(frames[fi][0])
+        inv = {}
+        for b in TORSO_BONES:
+            t = place(b, np.zeros(3))
+            m = np.column_stack([place(b, eye[k]) - t for k in range(3)])
+            inv[b] = (m, t)
+        for s in 'rl':
+            deep = 0.0
+            for hb, hp in hands[s]:
+                posed = np.array([place(hb, x) for x in hp])
+                for b in TORSO_BONES:
+                    m, t = inv[b]
+                    q = (posed - t) @ m      # (m's columns are orthonormal: its transpose undoes it)
+                    lo, hi = spans[b]
+                    sel = (q[:, 1] >= lo) & (q[:, 1] < hi)
+                    if sel.any():
+                        deep = max(deep, float(depth_inside(torso, q[sel]).max()))
+            if deep > worst[s][0]:
+                worst[s] = (deep, fi)
+            if deep > HAND_DEEP_MAX:
+                worst['all'].append((fi, s, deep))
+    return worst
+
+
 def check(keys, frames):
     """A planted foot's heel and ball stay put (within half a unit; a pivot keeps one of them);
     no cloth bone turns more than 90 degrees between two keys (a twentieth of a second). Returns the problems found"""
@@ -1104,6 +1396,97 @@ def check_turns(keys, loop):
     return problems
 
 
+# ---------------------------------------------------------------------------------------------
+# Joints' limits: how far a real body's joints turn. A turn of a bone against its parent, from the
+# rest pose, split in two: its swing (how far the bone's own line tips away from where the parent
+# holds it at rest) and its twist (its roll about its own line). A hinge (elbow, knee) bends one way
+# only: its swing is signed, + the way it bends. The ranges are a trained body's (a martial artist:
+# a kick past the hips' height, the drop stance's knee folded flat), wider than the clinical tables
+# (the American Academy of Orthopaedic Surgeons' normal ranges, a little loosened). It's a check of
+# the moves as they are written (the form's keys, the Blender moves), on the PC: nothing is limited
+# on the Saturn (the moves are written out before they get there)
+# ---------------------------------------------------------------------------------------------
+# bone: (the bone its line runs to at rest, or a direction; anatomical parent (None: its own);
+#        hinge axis or None; swing (min, max) for a hinge, max otherwise; twist (min, max)), degrees
+JOINT_LIMITS = {
+    'hips':  ((0, 1.0, 0), 'turn', None, 40.0, (-10.0, 10.0)),    # (his facing's the turn bone's)
+    'waist': ('chest', None, None, 35.0, (-45.0, 45.0)),
+    'chest': ('neck', None, None, 35.0, (-45.0, 45.0)),
+    'neck':  ('head', None, None, 40.0, (-50.0, 50.0)),
+    'head':  ((0, 1.0, 0), None, None, 45.0, (-50.0, 50.0)),
+    'sh':    ('arm', None, None, 35.0, (-25.0, 25.0)),
+    'arm':   ('fore', None, None, 180.0, (-100.0, 100.0)),
+    'fore':  ('hand', None, (1.0, 0, 0), (-8.0, 150.0), (-20.0, 20.0)),
+    'hand':  ('fing', None, None, 85.0, (-100.0, 100.0)),   # (the forearm's turn, pronation, is the hand's twist here)
+    'fing':  ('tip', None, None, 175.0, (-15.0, 15.0)),
+    'thigh': ('shin', 'hips', None, 150.0, (-60.0, 60.0)),  # (against the hips: leg_ is only his feet's way. 150: a
+                                                            # trained kicker's head-height kick, the slap kick's 145)
+    'shin':  ('foot', None, (-1.0, 0, 0), (-8.0, 160.0), (-20.0, 20.0)),
+    'foot':  ('toe', None, None, 60.0, (-35.0, 35.0)),
+}
+
+
+# Where twist is measured from (a bone's way, for the right side; the left's mirrored): ball joints
+# that swing far, so the one way their twist can't be told (opposite this) is out of their reach
+TWIST_FROM = {'arm': (1.0, 0, 0),      # (out to his side: never reached is across his chest)
+              'thigh': (0, 0, -1.0)}   # (ahead, level: never reached is straight back)
+
+
+def joint_parts(R, bone, spec, s=''):
+    """A bone's swing and twist against its parent (degrees): see JOINT_LIMITS"""
+    to, parent, hinge, _, _ = spec
+    parent = (parent or PARENT[bone]) if parent != 'hips' else 'hips'
+    joint = JA[bone] if bone in JA else PIVOT[bone]
+    d = unit(np.asarray(to, float)) if not isinstance(to, str) else unit(JA[to + s] - joint)
+    L = R[parent].T @ R[bone]
+    ld = L @ d
+    swing = math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(d, ld))))))
+    if hinge is not None:
+        if float(np.dot(np.cross(d, ld), hinge)) < 0:
+            swing = -swing
+    # The twist: what's left of the turn once the swing (the shortest turn onto the bone's line now)
+    # is taken out, about that line. Measured from a reference way (TWIST_FROM: the rest turned the
+    # shortest way to point there), not the rest itself: a swing from the rest has no twist to
+    # speak of when it comes near a half turn (an arm straight up, from hanging down), and an arm
+    # raised overhead read as twisted 180. From out to the side, that place is across his chest
+    ref = TWIST_FROM.get(bone[:-2] if s else bone)
+    ref = d if ref is None else unit(np.asarray(ref, float) * ((1.0, 1.0, 1.0) if s != '_l' else (-1.0, 1.0, 1.0)))
+    b0 = shortest(d, ref)
+    m = L @ b0.T                      # (from the reference pose to now: it takes ref onto ld)
+    t = shortest(ref, ld).T @ m       # (its twist about ref)
+    q = unit(np.cross(ref, (1.0, 0, 0)) if abs(ref[0]) < 0.9 else np.cross(ref, (0, 0, 1.0)))
+    tq = t @ q
+    twist = math.degrees(math.atan2(float(np.dot(ref, np.cross(q, tq))), float(np.dot(q, tq))))
+    return swing, twist
+
+
+def joint_report(samples, rate=KEY_RATE):
+    """Each joint past its limits in samples (each a (R, root, cloth): keys_from's): for each bone,
+    the most it's past (degrees), when (seconds), and what"""
+    worst = {}
+    for i, (R, _, _) in enumerate(samples):
+        for base, spec in JOINT_LIMITS.items():
+            for s in (('_r', '_l') if base in ('sh', 'arm', 'fore', 'hand', 'fing', 'thigh', 'shin', 'foot') else ('',)):
+                bone = base + s
+                swing, twist = joint_parts(R, bone, spec, s)
+                lim = spec[3]
+                over = []
+                if isinstance(lim, tuple):
+                    if swing < lim[0]:
+                        over.append((lim[0] - swing, 'bent %.0f the wrong way (at most %.0f)' % (-swing, -lim[0])))
+                    if swing > lim[1]:
+                        over.append((swing - lim[1], 'bent %.0f (at most %.0f)' % (swing, lim[1])))
+                elif swing > lim:
+                    over.append((swing - lim, 'swung %.0f (at most %.0f)' % (swing, lim)))
+                lo, hi = spec[4]
+                if twist < lo or twist > hi:
+                    over.append((max(lo - twist, twist - hi), 'twisted %.0f (%.0f to %.0f)' % (twist, lo, hi)))
+                for by, text in over:
+                    if by > worst.get(bone, (0.0,))[0]:
+                        worst[bone] = (by, i / float(rate), text)
+    return worst
+
+
 def blender_animation(path):
     """An animation made in Blender (its zhou_mh/actions.py wrote it): each frame's bones' turns
     (from the body's rest pose, in the model's axes) and the root's offset, at KEY_RATE frames a
@@ -1121,6 +1504,17 @@ def blender_animation(path):
             R.setdefault(name, R[PARENT[name]] if PARENT[name] else np.eye(3))
         samples.append((R, np.array(frame['root'], float), {}))
     return spec['name'], bool(spec.get('loop', False)), samples
+
+
+def report_joints(what, worst):
+    """joint_report's findings, told (not yet a problem that stops the build: the ranges are new,
+    2026-12-02, and the moves written before them break some)"""
+    if not worst:
+        print('  joints: the %s keeps within their limits' % what)
+        return
+    print('  joints past their limits in the %s (told, not stopping the build):' % what)
+    for bone, (by, t, text) in sorted(worst.items(), key=lambda x: -x[1][0]):
+        print('    %-8s %5.1f degrees past, at %.2f s: %s' % (bone, by, t, text))
 
 
 def build(name, form=None, extras=None, actions_dir=None, jom=None, argv=()):
@@ -1154,6 +1548,25 @@ def build(name, form=None, extras=None, actions_dir=None, jom=None, argv=()):
             by_line.setdefault(F.where[pose], []).append(text)
         for line, texts in sorted(by_line.items()):
             print('    form line %d: %d, e.g. %s' % (line, len(texts), texts[0]))
+        # The hands against the body (hand_depths), every third frame (all of them: 47 s) and every
+        # key's own pose. A key with a hand in the body is a problem: the form put it there. On the
+        # way between keys, it's told (a forearm sweeping past the hips for a fraction of a second)
+        keyed = [fi for fi in range(len(frames)) if fi + 1 == len(frames) or frames[fi + 1][2] != frames[fi][2]]
+        on_keys = hand_depths([frames[fi] for fi in keyed])
+        between = hand_depths(frames, every=3)
+        print('  hands: the deepest into the body %.2f units at a key, %.2f on the way (at most %.1f)' %
+              (max(on_keys['r'][0], on_keys['l'][0]), max(between['r'][0], between['l'][0]), HAND_DEEP_MAX))
+        for k, s, d in on_keys['all']:
+            fi = keyed[k]
+            problems.append((frames[fi][2], 'hand_%s %.2f units into the body at %.2f s' % (s, d, fi / 60.0)))
+        deepest = {}   # (each form line's deepest moment, each hand)
+        for fi, s, d in between['all']:
+            line = F.where[frames[fi][2]]
+            if d > deepest.get((line, s), (0.0,))[0]:
+                deepest[(line, s)] = (d, fi)
+        for (line, s), (d, fi) in sorted(deepest.items()):
+            print('    on the way, form line %d: hand_%s %.2f into the body at %.2f s' % (line, s, d, fi / 60.0))
+        report_joints('form', joint_report(samples))
         # (not looping: kept_draw.c starts it again itself, from its first key, with no interpolation
         # from the last into the first. The two are the same pose, but some bones' angles can't
         # come round to the same set of X, Y, Z (they pass a gimbal an odd number of times), and jo
@@ -1171,6 +1584,7 @@ def build(name, form=None, extras=None, actions_dir=None, jom=None, argv=()):
         for text in bad[:5]:
             print('    ' + text)
         problems += [(None, text) for text in bad]
+        report_joints('"%s"' % anim, joint_report(samples))
     rig = {
         'bones': [dict({'name': n, 'parent': p, 'pivot': [round(float(v), 4) for v in PIVOT[n]]},
                        **({'group': None} if n in ('turn', 'leg_r', 'leg_l') else {})) for n, p in BONES],

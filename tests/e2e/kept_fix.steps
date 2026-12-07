@@ -1,0 +1,42 @@
+# Zhou's fixed moments at half speed (his form's time x2): the chamber at the hips (4.2 s), the weight shift (6.9 s), the turn into the bow stance (10.4 s), the kick's landing (20.55 s: the knee once bent backward)
+record
+wait_boot
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press start
+wait 8.4
+shot kfix_1_chamber
+wait 5.5
+shot kfix_2_shift
+wait 7.0
+shot kfix_3_turn
+wait 20.0
+shot kfix_4a_land
+wait 0.1
+shot kfix_4b_land
+wait 0.1
+shot kfix_4c_land

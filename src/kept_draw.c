@@ -18,6 +18,12 @@ static jo_3d_model *zhou = JO_NULL;
 static int zhou_form = -1;
 static int zhou_form_ticks = 0; // its length (fields)
 static int zhou_form_start = 0; // the field the form last started again at
+/*
+ * His speed: his time runs at half the game's (a shift: 1 is half speed, 0 his real speed), to
+ * watch his form closely. jo still works out each frame's pose between his keys, so it stays
+ * smooth (a new pose every frame at 30 frames a second; his keys are 20 a second of his own time)
+ */
+#define ZHOU_SLOW_SHIFT 1
 
 /*
  * The light: one lamp, high over him, a little behind him as you first see him (north: -y), so he
@@ -33,42 +39,125 @@ static int zhou_form_start = 0; // the field the form last started again at
 #define LIGHT_X JO_FLOAT_TO_FIXED(0.0f)
 #define LIGHT_Y JO_FLOAT_TO_FIXED(0.70f * VIEW_WORLD_SCALE) // (45 degrees down: his front well in shadow,
 #define LIGHT_Z JO_FLOAT_TO_FIXED(-0.71f * VIEW_WORLD_SCALE) // his shoulders, head and arms' tops lit)
+/*
+ * The other light (X switches them, input.c): from behind you, the way you face, about 40 degrees
+ * down, so whichever side of him you look at is lit. Its level part is your facing's sin and cos
+ * (16.16) times 3 (0.75 of VIEW_WORLD_SCALE), its down part 0.65 of it: about 1 long, as the first
+ */
+#define FRONT_LIGHT_ACROSS 3
+#define FRONT_LIGHT_Z JO_FLOAT_TO_FIXED(-0.65f * VIEW_WORLD_SCALE)
 
 /*
- * The floor: only what his light falls on. A round pool of it under him on the wet stone, fading
- * to black, and nothing past it: he's alone in the dark, as a memory is (the first floor, square
- * tiles lit by their corners, came out in zigzag bands, VDP1's gouraud across each square, and
- * read as a lit room: kept_form.steps, 2026-11-30). POOL_SIDES spokes, POOL_RINGS rings out from
- * his feet; the middle a fan of triangles (quads with their last corner twice). Its light is in
- * the corners' gouraud: the stone's colour, + 12 at the middle down to - 16 (black) at the edge,
- * so VDP1 blends it smoothly round and out. Built once, when you go in
+ * The floor's not drawn here: it's VDP2's (main.c, draw_kept; tools/make_pool.py), the pool of
+ * light under him, round his place's centre. On VDP1 it was 48 gouraud quads filling most of the
+ * screen (2026-11-30 to 2026-12-03)
  */
-#define POOL_SIDES 16
-#define POOL_RINGS 3
-#define POOL_POINTS (1 + POOL_SIDES * POOL_RINGS)
-#define POOL_QUADS (POOL_SIDES * POOL_RINGS)
-static const short pool_radius[POOL_RINGS] = {KEPT_LIGHT_RADIUS - 14, 2 * KEPT_LIGHT_RADIUS, 3 * KEPT_LIGHT_RADIUS};
-static const unsigned char pool_light[1 + POOL_RINGS] = {16 + 12, 16 + 7, 16 - 4, 0}; // the middle, then each ring
 #define RAIN_POINTS (2 * KEPT_DROPS)
 
 typedef struct
 {
-	jo_pos3D_fixed floor_points[POOL_POINTS];
-	jo_3d_polygon floor_polygons[POOL_QUADS];
-	jo_3d_polygon_attribute floor_attributes[POOL_QUADS];
-	jo_color floor_gouraud[4 * POOL_QUADS];
 	jo_pos3D_fixed rain_points[RAIN_POINTS];
 	jo_3d_polygon rain_polygons[KEPT_DROPS];
 	jo_3d_polygon_attribute rain_attributes[KEPT_DROPS];
 } kept_memory;
 
 static kept_memory *memory = JO_NULL;
-static jo_3d_mesh floor_mesh, rain_mesh;
-static unsigned short floor_tables = 0; // the floor's gouraud tables in VDP1's VRAM (0: none)
-// VDP1's sprites before he was loaded: his textures and gouraud tables, and the floor's, are added
+static jo_3d_mesh rain_mesh;
+// VDP1's sprites before he was loaded: his textures and gouraud tables are added
 // after it, and given back from it on leaving (jo_3d_model_free_textures_from: a freed model keeps
 // them, so each time in would have used more of VDP1's VRAM). -1: nothing loaded
 static int first_sprite = -1;
+
+/*
+ * His shadows. Not drawn dark: drawn in JO_VDP2_SHADOW_COLOR, a colour VDP1 writes into its picture
+ * like any other but that VDP2 doesn't show. Where it is, VDP2 shows what's under it (the floor:
+ * RBG0) at half its brightness (vdp2.h, jo_vdp2_enable_shadow; main.c turns it on in here). So the
+ * shadow costs VDP1 only its own pixels, and two shadows over each other don't darken twice: a pixel
+ * is in the shadow or not. And on the black past the pool, half of black is black: no shadow, as in
+ * the real dark.
+ *
+ * The ground shadow: a soft-cornered patch where he stands (an octagon, SHADOW_X by SHADOW_Z units
+ * from its middle: about his feet's spread, less front to back), the darkness of his feet on the
+ * floor. Half units, so 16.16 (jo_fixed). It was 15 by 11, his whole stance: far too big (the
+ * user, 2026-12-07: "reduce by 50%")
+ * Lies flat in his own frame (y = 0: the floor his feet stand on), under where the pose puts him
+ */
+#define SHADOW_SIDES 8
+#define SHADOW_QUADS 3 // (an octagon as 3 quads: 0-1-2-3, 0-3-4-7, 4-5-6-7)
+#define SHADOW_X JO_FLOAT_TO_FIXED(7.5f) // (worked out by the compiler: no float on the Saturn)
+#define SHADOW_Z JO_FLOAT_TO_FIXED(5.5f)
+static jo_3d_mesh *ground_shadow = JO_NULL;
+/*
+ * Drawn first, behind everything (sorted on depth + this): VDP1 draws the farthest first, so his
+ * legs and the rain are drawn over it after. Nearer, its pixels would cover his feet with the
+ * shadow colour, and VDP2 would show the floor through them. jo's fighters sample does the same
+ */
+#define SHADOW_DEPTH_BIAS 4000
+#define SHADOW_NEAR 900 // (world units from him, along x and y: view.c's KEPT_FADE_END, where the fog's
+                        // made the floor black: no shadow could show past it. A square, so up to
+                        // ~1270 on a diagonal: still far enough off for nothing to be lost)
+
+/*
+ * The pose shadow: his silhouette on the floor, cast by the light. A stand-in for him, one box per
+ * part of his body on his own skeleton (tools/make_zhou_shadow.py, cd/ZHOUSH.JOM: 76 quads
+ * against his ~757), drawn in his pose and squashed flat onto the floor along the light's direction.
+ *
+ * The squash. A point p, h up from the floor, is where the light's ray through it meets the floor:
+ * moved along the light L until its height is 0, p - (h / Lz) L. Turned so the light's level part
+ * points along +y (by -theta round z), that's only a shear in y and z:
+ *     y' = y + b z,  z' = 0,   b = (the light's level length) / (its drop): how far a ray goes
+ *                              sideways for each unit it comes down
+ * and that shear-and-flatten is a turn round x by phi then a stretch of y by n and z by 0, where
+ * tan(phi) = -b and n = sqrt(1 + b^2) (the rows of [n cos, -n sin; 0, 0] are [1, b; 0, 0]). jo
+ * composes a matrix from turns, stretches and moves only, so: turn by theta, stretch (1, n, 0), turn
+ * x by phi, turn back by -theta. Each light's phi and n are worked out once (shadow_light_init, a
+ * square root and a division), only theta changes with the front light (your facing)
+ */
+#define SHADOW_FILE "ZHOUSH.JOM"
+static jo_3d_model *pose_shadow = JO_NULL;
+typedef struct
+{
+	jo_angle phi; // the turn round x (negative: a ray goes away from the light as it comes down)
+	jo_fixed n;	  // the stretch along the light's level direction
+} shadow_light;
+static shadow_light mood_shadow, front_shadow;
+/*
+ * A loud colour instead of the shadow's, to see the stand-in's shape on the floor (1), or the
+ * shadow as it is (0)
+ */
+#define SHADOW_SHOW_SHAPE 0
+
+static shadow_light shadow_light_init(jo_fixed across, jo_fixed drop)
+{
+	shadow_light s;
+
+	// tan(phi) = -across / drop; n = 1 / cos(phi) = sqrt(across^2 + drop^2) / drop (at load: not each frame)
+	s.phi = (jo_angle)-jo_atan2_fixed(across, drop);
+	s.n = jo_fixed_div(jo_fixed_sqrt(jo_fixed_mult(across, across) + jo_fixed_mult(drop, drop)), drop);
+	return s;
+}
+
+static jo_3d_mesh *make_ground_shadow(void)
+{
+	static const unsigned char quads[SHADOW_QUADS][4] = {{0, 1, 2, 3}, {0, 3, 4, 7}, {4, 5, 6, 7}};
+	jo_3d_mesh *m = jo_3d_create_mesh(SHADOW_QUADS); // (both faces drawn: jo's default for a made mesh)
+
+	if (m == JO_NULL)
+		return JO_NULL;
+	for (int q = 0; q < SHADOW_QUADS; ++q)
+	{
+		for (int c = 0; c < 4; ++c)
+		{
+			// Corner i of the octagon: 22.5 degrees + i x 45 round (the flat sides face the axes).
+			// jo_angle: 65536 a turn, so 22.5 degrees is 4096 and 45 is 8192
+			const jo_angle a = (jo_angle)(4096 + quads[q][c] * 8192);
+			jo_3d_set_mesh_vertice(m, jo_fixed_mult(SHADOW_X, jo_cos_angle(a)), 0,
+								   jo_fixed_mult(SHADOW_Z, jo_sin_angle(a)), 4 * q + c);
+		}
+		jo_3d_set_mesh_polygon_color(m, JO_VDP2_SHADOW_COLOR, q);
+	}
+	return m;
+}
 
 /*
  * The cel shading trial (makefile ZHOU_CEL, jo 2026.8): 1, his light in CEL_BANDS flat bands and his
@@ -105,16 +194,7 @@ static void set_quad(jo_3d_polygon *q, int a, int b, int c, int d)
 	q->vertices[3] = (unsigned short)d;
 }
 
-// A point's light in the pool: the middle's, or a ring's (a gray: the same in each channel, blue
-// a little more where it's lit, for the wet stone's cold shine; never over 31: a channel wraps)
-static jo_color pool_colour(int ring)
-{
-	const int add = pool_light[ring];
-
-	return JO_COLOR_SATURN_RGB(add, add, add + (add > 16 ? 2 : 0));
-}
-
-bool kept_draw_take(const kept *k)
+bool kept_draw_take(void)
 {
 	if (memory != JO_NULL)
 		return true;
@@ -141,42 +221,19 @@ bool kept_draw_take(const kept *k)
 		zhou_form = jo_3d_model_find_animation(zhou, "form");
 	zhou_form_ticks = jo_3d_model_animation_duration(zhou, zhou_form);
 	zhou_form_start = 0;
-	// The pool's points: his feet, then each ring's, round (world units: the world's matrix shrinks
-	// them). A spoke's angle is 65536 / POOL_SIDES apart: jo's sin and cos, once each, going in
-	memory->floor_points[0].x = jo_int2fixed(k->centre.x);
-	memory->floor_points[0].y = jo_int2fixed(k->centre.y);
-	memory->floor_points[0].z = jo_int2fixed(k->floor_z);
-	for (int ring = 0; ring < POOL_RINGS; ++ring)
-		for (int i = 0; i < POOL_SIDES; ++i)
-		{
-			jo_pos3D_fixed *p = &memory->floor_points[1 + ring * POOL_SIDES + i];
-			const jo_angle a = (jo_angle)(i * (65536 / POOL_SIDES));
-
-			p->x = jo_int2fixed(k->centre.x) + pool_radius[ring] * jo_cos_angle(a);
-			p->y = jo_int2fixed(k->centre.y) + pool_radius[ring] * jo_sin_angle(a);
-			p->z = jo_int2fixed(k->floor_z);
-		}
-	// Its quads, ring by ring out (the middle's a fan: its quads end on the middle point twice),
-	// each corner's gouraud its ring's light
-	for (int ring = 0; ring < POOL_RINGS; ++ring)
-		for (int i = 0; i < POOL_SIDES; ++i)
-		{
-			const int q = ring * POOL_SIDES + i, next = (i + 1) % POOL_SIDES;
-			const int outer = 1 + ring * POOL_SIDES, inner = ring == 0 ? 0 : 1 + (ring - 1) * POOL_SIDES;
-			const int a = outer + i, b = outer + next, c = ring == 0 ? 0 : inner + next, d = ring == 0 ? 0 : inner + i;
-
-			set_quad(&memory->floor_polygons[q], a, b, c, d);
-			set_attribute(&memory->floor_attributes[q], JO_VDP1_POLYGON, true);
-			memory->floor_attributes[q].color = JO_COLOR_RGB(96, 100, 116); // the stone, as the gouraud leaves it at 16
-			memory->floor_gouraud[4 * q] = memory->floor_gouraud[4 * q + 1] = pool_colour(ring + 1);
-			memory->floor_gouraud[4 * q + 2] = memory->floor_gouraud[4 * q + 3] = pool_colour(ring);
-		}
-	floor_mesh.data.points = memory->floor_points;
-	floor_mesh.data.polygons = memory->floor_polygons;
-	floor_mesh.data.attributes = memory->floor_attributes;
-	floor_mesh.data.point_count = POOL_POINTS;
-	floor_mesh.data.polygon_count = POOL_QUADS;
-	floor_tables = jo_3d_set_mesh_gouraud(&floor_mesh, memory->floor_gouraud);
+	ground_shadow = make_ground_shadow(); // (JO_NULL: no room, no shadow)
+	pose_shadow = jo_3d_load_model(SHADOW_FILE); // (8 KB)
+	if (pose_shadow != JO_NULL && pose_shadow->bone_count != zhou->bone_count)
+	{
+		// Made from another skeleton: his pose wouldn't fit it (make_zhou.py makes both)
+		jo_3d_free_model(pose_shadow);
+		pose_shadow = JO_NULL;
+	}
+	if (pose_shadow != JO_NULL)
+		jo_3d_set_mesh_color(pose_shadow->mesh, SHADOW_SHOW_SHAPE ? JO_COLOR_RGB(255, 0, 255) : JO_VDP2_SHADOW_COLOR);
+	// Each light's squash: their level part and their drop, as kept_draw gives them to jo_3d_light
+	mood_shadow = shadow_light_init(LIGHT_Y, -LIGHT_Z);
+	front_shadow = shadow_light_init(jo_int2fixed(FRONT_LIGHT_ACROSS), -FRONT_LIGHT_Z);
 	// The rain: a line a drop (its quad the two points, then the same two back)
 	for (int i = 0; i < KEPT_DROPS; ++i)
 	{
@@ -200,13 +257,18 @@ void kept_draw_release(void)
 #if ZHOU_CEL
 	jo_3d_set_light_bands(0); // (the light everywhere else as it was)
 #endif
+	if (ground_shadow != JO_NULL)
+		jo_3d_free_mesh(ground_shadow);
+	ground_shadow = JO_NULL;
+	if (pose_shadow != JO_NULL)
+		jo_3d_free_model(pose_shadow);
+	pose_shadow = JO_NULL;
 	if (zhou != JO_NULL)
 		jo_3d_free_model(zhou);
 	zhou = JO_NULL;
 	if (first_sprite >= 0)
-		jo_3d_model_free_textures_from(first_sprite); // (his textures, his tables and the floor's)
+		jo_3d_model_free_textures_from(first_sprite); // (his textures and his tables)
 	first_sprite = -1;
-	floor_tables = 0;
 	zhou_form = -1;
 	if (memory != JO_NULL)
 		jo_free(memory);
@@ -245,8 +307,7 @@ static void rain_build(const kept *k, const kept_rain *rain)
  * Him, drawn by the second CPU (slave_draw.h, a job): his polygons (752 since the second pass),
  * their skin and their light were the master's whole frame and more (585 of them: 42 fps, the master
  * at 142%: kept_form.steps). The master
- * works out his pose for the frame, the slave draws it while the master does the floor and the
- * rain. What the job reads (the pose, where he stands) mustn't change until slave_draw_end
+ * works out his pose for the frame, the slave draws it while the master does the rain. What the job reads (the pose, where he stands) mustn't change until slave_draw_end
  */
 static jo_3d_pose zhou_pose;
 static jo_pos3D_fixed zhou_at;
@@ -265,12 +326,61 @@ static void zhou_job(void)
 }
 #endif
 
-void kept_draw(const kept *k, const kept_rain *rain, int fields)
+/*
+ * His shadows, on the master while the slave draws him. In his own frame, as the slave draws him:
+ * where he stands, turned upright (his model's y is down the body, the world's z is up)
+ */
+static void shadows_draw(int light_yaw)
+{
+	jo_3d_set_depth_bias(SHADOW_DEPTH_BIAS);
+	if (pose_shadow != JO_NULL)
+	{
+		const shadow_light *s = light_yaw == KEPT_MOOD_LIGHT ? &mood_shadow : &front_shadow;
+		/*
+		 * The light's level direction: the front light's is (-sin yaw, -cos yaw) (kept_draw, below);
+		 * the mood light's, (0, 1), is the same at a yaw of 180 degrees (32768). theta turns +y onto it
+		 */
+		const jo_angle yaw = light_yaw == KEPT_MOOD_LIGHT ? (jo_angle)32768 : (jo_angle)light_yaw;
+		const jo_angle theta = (jo_angle)(32768 - yaw);
+
+		jo_3d_push_matrix();
+		jo_3d_translate_matrix_fixed(zhou_at.x, zhou_at.y, zhou_at.z); // (the floor under him: z = 0 from here)
+		// The squash, last applied first: turn the light onto +y, shear and flatten, turn back
+		jo_3d_rotate_matrix_angle_z(theta);
+		jo_3d_set_scale_fixed(JO_FIXED_1, s->n, 0);
+		jo_3d_rotate_matrix_angle_x(s->phi);
+		jo_3d_rotate_matrix_angle_z((jo_angle)-theta);
+		// Then him, as the slave draws him (zhou_job)
+		jo_3d_rotate_matrix_x(-90);
+		jo_3d_model_draw_pose(pose_shadow, &zhou_pose, JO_NULL, JO_NULL);
+		jo_3d_pop_matrix();
+	}
+	if (ground_shadow != JO_NULL)
+	{
+		jo_3d_push_matrix();
+		jo_3d_translate_matrix_fixed(zhou_at.x, zhou_at.y, zhou_at.z);
+		jo_3d_rotate_matrix_x(-90);
+		// Under where the pose puts him (its root: his whole body's offset), on the floor all the
+		// same when the root rises (a jump: the shadow stays down)
+		jo_3d_translate_matrix_fixed(zhou_pose.root.x, 0, zhou_pose.root.z);
+		jo_3d_mesh_draw(ground_shadow);
+		jo_3d_pop_matrix();
+	}
+	jo_3d_set_depth_bias(0); // (the rain sorts as itself)
+}
+
+void kept_draw(const kept *k, const kept_rain *rain, int fields, int light_yaw)
 {
 	if (memory == JO_NULL || zhou == JO_NULL)
 		return;
-	// The light first: the slave takes it as it starts (jo's 3d.c)
-	jo_3d_light_fixed(LIGHT_X, LIGHT_Y, LIGHT_Z);
+	// The light first: the slave takes it as it starts (jo's 3d.c). Facing yaw is facing
+	// (-sin, -cos) (walker.c: north is -y), and the front light goes the way you face
+	if (light_yaw == KEPT_MOOD_LIGHT)
+		jo_3d_light_fixed(LIGHT_X, LIGHT_Y, LIGHT_Z);
+	else
+		jo_3d_light_fixed(-FRONT_LIGHT_ACROSS * jo_sin_angle((jo_angle)light_yaw),
+						  -FRONT_LIGHT_ACROSS * jo_cos_angle((jo_angle)light_yaw), FRONT_LIGHT_Z);
+	fields >>= ZHOU_SLOW_SHIFT; // (his own time, from here on)
 	/*
 	 * The form's time: it starts again from its first key when it's over, here, not by jo's loop
 	 * (the animation doesn't loop: make_zhou.py says why). Its last pose is its first, so the jump
@@ -289,21 +399,23 @@ void kept_draw(const kept *k, const kept_rain *rain, int fields)
 	slave_draw_job(zhou_job);
 #endif
 	/*
-	 * His pool of light goes with him along his line (a spotlight on him): moved by his pose's root,
-	 * the offset of his whole body this frame. The root's in his model's axes (jo's: y down), turned
-	 * as he's drawn (x stays; the model's z is the world's y): so (root.x, root.z) on the floor
+	 * His shadows only when the camera's near him (SHADOW_NEAR either way, a square: no root). Far
+	 * off, his polygons shrink under a pixel, jo can't tell their front from their back (the turn of
+	 * their corners on the screen), keeps them all, and each is a VDP1 command. Paused as you
+	 * arrive, the free camera's still where it was (the control room, ~9000 units off): 964 sent,
+	 * 963 kept, 969 on the readout's cmd: at the edge of the 955 a frame holds (jo's error screen with
+	 * the first stand-in's 114 quads: kept_floor.steps, 2026-12-03). Without the shadow there: 885
+	 * kept, 891. No one sees a shadow from there anyway (the fog's black past SHADOW_NEAR)
 	 */
-	jo_3d_push_matrix();
-	jo_3d_translate_matrix_fixed(zhou_pose.root.x, zhou_pose.root.z, 0);
-	jo_3d_mesh_draw(&floor_mesh);
-	jo_3d_pop_matrix();
+	if (JO_ABS(view_x - k->centre.x) < SHADOW_NEAR && JO_ABS(view_y - k->centre.y) < SHADOW_NEAR)
+		shadows_draw(light_yaw);
 	rain_build(k, rain);
 	jo_3d_mesh_draw(&rain_mesh);
 #if ZHOU_OUTLINE
 	/*
 	 * Him, on the master (the outline uses the screen positions his drawing just worked out), last:
 	 * his outline's lines take VDP1 commands too (~a third of his polygons), and the frame holds
-	 * 1000 at most (JO_VDP1_MAX_COMMANDS). Drawn before the floor and the rain, they filled it and
+	 * 1000 at most (JO_VDP1_MAX_COMMANDS). Drawn before the rain (and the floor, VDP1's then), they filled it and
 	 * the rain's overflowed (jo's error screen); last, only the outline's own last lines can be
 	 * left out (jo stops them when the frame's full)
 	 */
