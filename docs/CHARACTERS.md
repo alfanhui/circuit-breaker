@@ -196,6 +196,43 @@ object names `zhou_rig`, `zhou_body`) and `tools/zhou_view.py` (it reads `tools/
 rename them for another character. The game loads a model with
 `jo_3d_load_model` (see `src/kept_draw.c` for Zhou's).
 
+## York's people: not from Blender
+
+The six people in York (Jamie, Shaz, Kieran, Terry, Dunc and Zhou there) are not MakeHuman bodies:
+there can be several on screen at 30 fps, so each is a light figure built in code
+(`src/game/figure.c`, 170 faces and 194 points near, 83 faces far, plus hair styles).
+- **Shape:** each person's build (`figure_builds`): height, shoulders, chest, waist, hips, arms,
+  legs, jaw, chin, nose, brow, hair depth, a hair style (spikes, a ponytail or none) and which of
+  the head's rows are hair.
+- **Faces and clothes:** painted by `tools/make_folk.py` into `cd/YK_FOLK.BIN`, 19 pictures each, 4 bits a
+  texel, as the Saturn's fighters were (shading in the paint, few polygons). The order of the 19:
+  - the face's eight (four rows from the chin up, two halves each);
+  - the two ears and the hair;
+  - the jacket's front (low, middle, high) and back (middle, high);
+  - the jeans (painted upside down: a leg's front face shows its picture turned round);
+  - the eyes' row again, shut (the blink).
+  It also writes `tools/folk_preview.png` to look at.
+- **Their ways:** `src/game/boxman.c`. Each person has their own:
+  - stance (`stances`);
+  - way of standing about (`boxman_pose_idle`: Jamie a hand in his pocket, Shaz a hand on her hip,
+    Kieran on his toes, Terry's cigarette, Dunc's arms folded, Zhou's hands behind his back);
+  - head turned to whoever is near (`boxman_look_at`).
+
+Change a face: edit its part of `paint_face` in `tools/make_folk.py`, run it, rebuild. Each picture
+must keep to 14 colours (the script reduces them itself) and a width that is a multiple of 8.
+
+How big a face looks depends on two things:
+- **The head's front faces** (`head_rings` in `figure.c`): the face's picture covers the two front
+  faces of each ring, corner to corner. They are broad, about 4/5 of the head across (the brow's
+  92 of 112), so the face fills the front of the head, as VF's and Shenmue's do. The cheeks are
+  the narrow turn to the sides, plain skin.
+- **The features' size in the picture** (`EYE_DX`, `EYE_RX`, `MOUTH_HW` and the others at the top
+  of `make_folk.py`): they fill it. The eyes are 8 texels wide of the 32, about a fifth of the
+  head; the mouth is about a third. Drawn at a real face's share of the picture, they looked small
+  in the middle of a big head.
+
+The two go together: widen the front faces and the features spread with them.
+
 ## Animation
 
 Two ways to make a move, both ending as one of jo's named animations in his model:

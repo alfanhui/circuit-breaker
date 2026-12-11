@@ -48,6 +48,11 @@ void perf_part_add(int part, int frc_before)
 	part_counts[part] += (unsigned short)(jo_time_get_frc() - frc_before); // (a 16-bit difference: it wraps)
 }
 
+int perf_frame_start_frc(void)
+{
+	return frame_frc;
+}
+
 int perf_px_peak[PX_COUNT];
 #ifdef JO_COMPILE_WITH_PROFILER_SUPPORT
 static unsigned int px_master_at = 0, px_slave_at = 0; // each CPU's running sum at the last reading

@@ -32,6 +32,8 @@ typedef enum
 				  // (game/warp.h) at once, until the bus has a way on of its own
 	JUMP_KEPT,	  // Backup RAM's kept state, Zhou Xuefeng's forms (game/kept.h): input.c takes you in from
 				  // the Backup tower's top, where jump_where puts you, until it has a way in of its own
+	JUMP_YORK,  // the lost game's save, York (game/york.h): its town's name, the town loading in,
+				  // and Jamie at the bridge. input.c takes you in from the Backup tower's top, as JUMP_KEPT
 	JUMP_COUNT
 } jump_place;
 

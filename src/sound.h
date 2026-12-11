@@ -60,4 +60,23 @@ void sound_puzzle(int result);
 // no, at a pitch (0 to 3, cd_bit.pitch). A word, a bit of one (a stutter), a fizz, its wake
 void sound_bit(int said, bool answer, int pitch);
 
+// A fight in York (game/fight.h): what happened this step (its FIGHT_EVENT_ bits). For
+// now the sounds there are: the prologue's hits for a blow (the heaviest for a lock won or a man
+// down, the lightest for a block or a grab taking hold), the whoosh for a swing that missed, the
+// panel's tick for a prompt done or a get-up tap, its buzz for a wrong press
+void sound_fight(unsigned int events);
+
+/*
+ * York heard (game/york.h; docs/BACKLOG.md, "The rain and the street heard"), every frame:
+ * whether you're there (not: its loops stopped), how much of the rain's come (0 .. 256: arriving,
+ * or going as the phone box takes you), how sheltered you are from it (york_shelter: 0 .. 256, the
+ * hiss quieter under the eaves, all but gone through the Bar), and how near the pub's door
+ * (0 .. 256: its music, muffled, louder as you come up to it). The rain's hiss all round, drips off
+ * the eaves now and then (more of them, nearer, sheltered), the pub's music: each its own channel
+ */
+void sound_york(bool there, int rain, int shelter, int pub);
+
+// A thunderclap, from a flash far (0 overhead .. 3: york_storm's) away: fainter and lower the further
+void sound_york_thunder(int far);
+
 #endif

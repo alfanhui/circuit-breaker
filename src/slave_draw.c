@@ -88,6 +88,50 @@ void slave_draw_mesh_here(const jo_3d_mesh *mesh)
 		jo_3d_mesh_draw((jo_3d_mesh *)mesh);
 }
 
+void slave_draw_ranges_here(const jo_3d_mesh *mesh, int first_point, int end_point, const jo_3d_polygon_range *ranges,
+							int count)
+{
+	if (in_job)
+		__jo_3d_slave_draw_ranges_from(mesh, (unsigned int)first_point, (unsigned int)end_point, ranges, count);
+	else
+		__jo_3d_draw_ranges_from(&mesh->data, (unsigned int)first_point, (unsigned int)end_point, ranges, count);
+}
+
+static slave_draw_job_fn early_given; // written by the master before it's queued
+
+// The early job on the slave: drawing as the slave (the pass's counts aren't its: not run_job)
+static void run_early(void)
+{
+	in_job = true;
+	early_given();
+	in_job = false;
+}
+
+void slave_draw_early(slave_draw_job_fn job)
+{
+	if (!begun)
+	{
+		job(); // (no pass: the master's jobs would run before it)
+		return;
+	}
+	early_given = job;
+	jo_core_exec_on_slave(run_early);
+}
+
+bool slave_draw_done(void)
+{
+	// (written by the slave: read past the master's cache)
+	return !begun || *(volatile int *)JO_CACHE_THROUGH(&jobs_taken) >= jobs_count;
+}
+
+void slave_draw_set_depth_bias_here(int bias)
+{
+	if (in_job)
+		jo_3d_slave_set_depth_bias(bias);
+	else
+		jo_3d_set_depth_bias(bias);
+}
+
 void slave_draw_mesh_placed_here(jo_3d_mesh *mesh, int x, int y, int z, jo_angle turn)
 {
 	if (in_job)
@@ -147,6 +191,27 @@ void slave_draw_job(slave_draw_job_fn job)
 void slave_draw_mesh_here(const jo_3d_mesh *mesh)
 {
 	jo_3d_mesh_draw((jo_3d_mesh *)mesh);
+}
+
+void slave_draw_ranges_here(const jo_3d_mesh *mesh, int first_point, int end_point, const jo_3d_polygon_range *ranges,
+							int count)
+{
+	__jo_3d_draw_ranges_from(&mesh->data, (unsigned int)first_point, (unsigned int)end_point, ranges, count);
+}
+
+void slave_draw_early(slave_draw_job_fn job)
+{
+	job();
+}
+
+bool slave_draw_done(void)
+{
+	return true;
+}
+
+void slave_draw_set_depth_bias_here(int bias)
+{
+	jo_3d_set_depth_bias(bias);
 }
 
 void slave_draw_mesh_placed_here(jo_3d_mesh *mesh, int x, int y, int z, jo_angle turn)

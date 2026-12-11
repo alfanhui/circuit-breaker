@@ -66,11 +66,12 @@
 #define WALL_TRAIL_FOG true
 
 /*
- * The city towers' sides (level.c, grey_side_add), at boot (pause menu: "City walls"). The user,
- * 2026-11-24: "dark textures with art deco style blue patterns". A stand-in (the arena's grid wall)
- * was trialled against art deco piers (tools/make_deco.py), and the piers were settled on, with
- * orange along the roofs' edges ("Can you add some orange? Maybe around the roof edge?"). Grey stays
- * on the menu, for comparing what the piers cost
+ * The city towers' sides (level.c, grey_side_add). The user, 2026-11-24: "dark textures with art
+ * deco style blue patterns". A stand-in (the arena's grid wall) was trialled against art deco piers
+ * (tools/make_deco.py), and the piers were settled on, with orange along the roofs' edges ("Can you
+ * add some orange? Maybe around the roof edge?"). Grey was on the pause menu, for comparing what the
+ * piers cost, until 2026-12-09 (the user: "Update the debug menu to remove the toggle for city
+ * walls"): a build's now, here
  */
 #define CITY_WALLS_GREY 0  // flat greys, as before: the cheapest
 #define CITY_WALLS_PIERS 1 // dark navy, piers of blue light up each side, an orange line at the top

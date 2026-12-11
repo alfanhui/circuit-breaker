@@ -1,4 +1,10 @@
 @ECHO Off
+SETLOCAL
+REM From the project folder, wherever this is started (Git Bash, PowerShell, scripts\, Explorer)
+PUSHD "%~dp0.."
+REM One settings folder (keys, saves) whichever shell starts it. Mednafen takes %HOME%\.mednafen when
+REM HOME is set, as Git Bash sets it, and its own folder when it isn't, as in PowerShell and cmd
+IF NOT DEFINED MEDNAFEN_HOME SET MEDNAFEN_HOME=%USERPROFILE%\.mednafen
 SET EMULATOR_DIR=..\..\Emulators
 SET MEDNAFEN_EXECUTABLE_PATH=%EMULATOR_DIR%\mednafen\mednafen.exe
 REM Mednafen looks for its own BIOS file names (sega_101.bin / mpr-17933.bin); point it at ours instead
@@ -18,3 +24,4 @@ REM bios_sanity 0: skip Mednafen's check for its known BIOS dumps. Region JP: ma
 ) else (
 echo Please compile first !
 )
+POPD

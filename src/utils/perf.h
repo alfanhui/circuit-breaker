@@ -52,10 +52,23 @@ extern int perf_vdp1_version; // VDP1's chip version (MODR bits 15-12): Mednafen
 #define PERF_DRONE 11	   // on foot: the watchdog's drone flying and looking (input.c)
 #define PERF_DRONE_MODEL 12 // its model drawn (drone_draw.c)
 #define PERF_DRONE_SCAN 13  // its scan's sheet: the rays, and the sheet and lines cut and drawn (drone_draw.c)
-#define PERF_PART_COUNT 14
+#define PERF_TOWN 14		// York drawn: its sectors, the people, the rain (main.c, york_draw.c)
+#define PERF_TOWN_STEP 15	// its step: the title, the load-in, the walk's people and camera, a fight (input.c)
+// The town drawn, in its parts (york_draw.c): what's listed and which looks the faces have (the
+// people's part of it with it); the master's own share of the faces; who of the people's drawn and
+// how; the litter and the rain. And when the slave's handed its share: from the frame's start
+// (perf_frame_start_frc). Before then it poses and draws the people (not timed: its clock's its own)
+#define PERF_TOWN_LIST 16
+#define PERF_TOWN_OWN 17
+#define PERF_TOWN_PEOPLE 18
+#define PERF_TOWN_RAIN 19
+#define PERF_TOWN_HANDED 20
+#define PERF_PART_COUNT 21
 extern int perf_part_peak[PERF_PART_COUNT]; // % of a display frame, the worst in the last second
 
 void perf_part_add(int part, int frc_before);
+// The FRC at this frame's start (perf_frame_start): perf_part_add from it is the time since then
+int perf_frame_start_frc(void);
 
 /*
  * Pixels VDP1 is given to draw, by part (SG-7/SG-8: VDP1's time is pixels, not polygons). jo

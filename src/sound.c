@@ -5,6 +5,7 @@
 #include "game/cd_manual.h" // the manual's (sound_manual)
 #include "game/cd_bit.h"    // what bit said (sound_bit)
 #include "game/tube_light.h" // which tube (TUBE_LIGHT_PANEL, _HATCH)
+#include "game/fight.h"      // a fight's events (sound_fight)
 // (SFX_ON, features.h, is a pause-menu switch: input.c pauses the sound while it is off)
 
 /*
@@ -115,6 +116,33 @@ static jo_sound bit_sounds[BIT_SOUNDS];
  */
 static const unsigned short bit_pitches[4] = {8000, 8980, 10079, 11986};
 
+/*
+ * York (sound_york): the rain's hiss (RAIN.PCM, 2 s round and round, 8 bits: the hiss hides their
+ * grain) and the pub's music through its door (PUB.PCM, two bars at 120, 8 bits), each looping on
+ * a channel of its own, below the motor's (jo gives everything else the first free one from 0, so
+ * these two stay theirs while they play). Their loudness eased a step a frame to what's wanted (jo's
+ * volume: the SCSP's, ~0.8 dB a step down from 127). The thunder (THUNDER.PCM, 4.5 s at 8000) and
+ * the drips (DRIP.PCM) on any free channel. make_sounds.py makes them all
+ */
+#define RAIN_CHANNEL (JO_SOUND_MAX_CHANNEL - 2)
+#define PUB_CHANNEL (JO_SOUND_MAX_CHANNEL - 3)
+#define RAIN_RATE 11025
+#define RAIN_VOLUME 112		// all of it come, out in it: ~12 dB under the hits (it's on all the time)
+#define RAIN_ARRIVING 40	// quieter by this, the rain just starting (its steps down, of 256 of it to come)
+#define RAIN_SHELTERED 20	// and by this, all the way sheltered (through the Bar)
+#define PUB_RATE 8000
+#define PUB_VOLUME 110		// at its door
+#define PUB_FAR 34			// quieter by this as far off as it's heard
+#define THUNDER_RATE 8000
+#define THUNDER_VOLUME 127	// overhead
+#define THUNDER_FAR 4		// quieter by this for each step further off (9: the furthest all but lost under the rain, film york_storm)
+#define THUNDER_LOWER 500	// and played slower by this (lower, longer)
+#define DRIP_EVERY 50		// frames, about, between drips out in the open (a quarter that, sheltered)
+static jo_sound york_rain, york_pub, york_thunder, york_drip;
+static bool york_rain_on = false, york_pub_on = false;
+static int york_rain_volume = 0, york_pub_volume = 0; // (where each's got to)
+static unsigned int york_seed = 0x2545F491u;
+
 static bool paused = false; // sound_pause
 
 /*
@@ -195,6 +223,14 @@ void sound_init(void)
 	// rms 5000 against 1700). 6 steps down (~5 dB): still over them, it's talking, but not shouting
 	for (int i = 0; i < BIT_SOUNDS; ++i)
 		bit_sounds[i].volume = BIT_VOLUME;
+	load_resident_as("RAIN.PCM", JoSoundMono8Bit, &york_rain);
+	york_rain.sample_rate = RAIN_RATE;
+	load_resident_as("PUB.PCM", JoSoundMono8Bit, &york_pub);
+	york_pub.sample_rate = PUB_RATE;
+	load_resident("THUNDER.PCM", &york_thunder);
+	york_thunder.sample_rate = THUNDER_RATE;
+	load_resident("DRIP.PCM", &york_drip);
+	york_drip.sample_rate = SOUND_RATE;
 }
 
 void sound_engine(bool riding, int boost)
@@ -253,6 +289,78 @@ void sound_pause(bool now)
 		engine_on = false;
 		engine_resume = true;
 	}
+	// York's: its loops come back on their own (sound_york, the next frame it's heard)
+	jo_audio_stop_sound(&york_thunder);
+	jo_audio_stop_sound(&york_drip);
+	if (york_rain_on)
+		jo_audio_stop_channel(RAIN_CHANNEL);
+	if (york_pub_on)
+		jo_audio_stop_channel(PUB_CHANNEL);
+	york_rain_on = york_pub_on = false;
+}
+
+/*
+ * A loop on its channel, wanted at a loudness (0: not at all): started at it, quiet, if it wasn't
+ * playing; eased a step a frame toward it if it was; stopped once it's wanted no more
+ */
+static void york_loop(jo_sound *sound, int channel, bool *on, int *volume, int wanted)
+{
+	if (wanted <= 0)
+	{
+		if (*on)
+			jo_audio_stop_channel((unsigned char)channel);
+		*on = false;
+		return;
+	}
+	if (!*on)
+	{
+		*volume = wanted;
+		sound->volume = (unsigned char)wanted;
+		jo_audio_play_sound_loop_on_channel(sound, (unsigned char)channel);
+		*on = true;
+		return;
+	}
+	if (*volume == wanted)
+		return;
+	*volume += *volume < wanted ? 1 : -1;
+	jo_audio_set_channel_volume((unsigned char)channel, (unsigned char)*volume);
+}
+
+static unsigned int york_random(unsigned int below)
+{
+	york_seed = york_seed * 1664525u + 1013904223u;
+	return (york_seed >> 8) % below;
+}
+
+void sound_york(bool there, int rain, int shelter, int pub)
+{
+	if (paused)
+		return;
+	if (!there)
+		rain = pub = 0;
+	rain = rain < 0 ? 0 : rain > 256 ? 256 : rain;
+	shelter = shelter < 0 ? 0 : shelter > 256 ? 256 : shelter;
+	pub = pub < 0 ? 0 : pub > 256 ? 256 : pub;
+	york_loop(&york_rain, RAIN_CHANNEL, &york_rain_on, &york_rain_volume,
+			  rain == 0 ? 0 : RAIN_VOLUME - (256 - rain) * RAIN_ARRIVING / 256 - shelter * RAIN_SHELTERED / 256);
+	york_loop(&york_pub, PUB_CHANNEL, &york_pub_on, &york_pub_volume, pub == 0 ? 0 : PUB_VOLUME - (256 - pub) * PUB_FAR / 256);
+	// A drip off the eaves, now and then while it's raining: each its own pitch and loudness (a big
+	// drop, a small one, near, further); more often under the eaves, and nearer
+	if (rain > 128 && york_random(shelter > 0 ? DRIP_EVERY / 4 : DRIP_EVERY) == 0)
+	{
+		york_drip.sample_rate = (unsigned short)(16000 + york_random(12000));
+		york_drip.volume = (unsigned char)((shelter > 0 ? 120 : 108) + york_random(8)); // (96 to 108: lost in the hiss, film york_storm)
+		jo_audio_play_sound(&york_drip);
+	}
+}
+
+void sound_york_thunder(int far)
+{
+	if (paused || far < 0)
+		return;
+	york_thunder.volume = (unsigned char)(THUNDER_VOLUME - far * THUNDER_FAR);
+	york_thunder.sample_rate = (unsigned short)(THUNDER_RATE - far * THUNDER_LOWER);
+	jo_audio_play_sound(&york_thunder);
 }
 
 void sound_play_turn(int direction)
@@ -400,4 +508,22 @@ void sound_bit(int said, bool answer, int pitch)
 	if (s != &bit_sounds[BIT_CHEER])
 		s->sample_rate = bit_pitches[pitch & 3];
 	jo_audio_play_sound(s);
+}
+
+void sound_fight(unsigned int events)
+{
+	if (paused || events == 0)
+		return;
+	if (events & (FIGHT_EVENT_LOCK_WON | FIGHT_EVENT_DOWN | FIGHT_EVENT_LOCK_BROKE))
+		jo_audio_play_sound(&hits[2]);
+	else if (events & FIGHT_EVENT_HIT)
+		jo_audio_play_sound(&hits[1]);
+	else if (events & (FIGHT_EVENT_BLOCK | FIGHT_EVENT_LOCK | FIGHT_EVENT_GETUP))
+		jo_audio_play_sound(&hits[0]);
+	else if (events & FIGHT_EVENT_SWING)
+		jo_audio_play_sound(&whoosh_right);
+	if (events & FIGHT_EVENT_WRONG)
+		jo_audio_play_sound(&panel_sounds[PANEL_BUZZ]);
+	else if (events & (FIGHT_EVENT_PROMPT | FIGHT_EVENT_GETUP_TAP))
+		jo_audio_play_sound(&panel_sounds[PANEL_TICK]);
 }

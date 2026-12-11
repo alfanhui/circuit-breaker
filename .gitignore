@@ -57,6 +57,8 @@ dkms.conf
 *.elf
 *.iso
 *.map
+# (York's 4-bit textures, made by tools/make_york.py and tools/make_folk.py: on the disc, not built)
+!cd/YK_*.BIN
 
 .vscode/
 

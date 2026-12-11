@@ -24,7 +24,6 @@ typedef enum
 	SETTING_CITY_SIDES,		// the city's tower sides down to the board (level.c)
 	SETTING_NO_TERMINATION, // a crash only stops the cycle (also Z while paused)
 	SETTING_WIREFRAME,		// every polygon as its outline: what's drawn behind what (main.c; LEVELS.md)
-	SETTING_CITY_WALLS,		// grey / piers on the city towers' sides (features.h, CITY_WALLS; level.c)
 	SETTING_FREEZE_VIEW,	// paused (the debug camera), what's drawn is still what your view sends: fly round it (level.c)
 	SETTING_NOT_LOADED,		// sectors / wireframe: how the city's parts not loaded yet look (features.h, NOT_LOADED; level.c)
 	SETTING_COUNT

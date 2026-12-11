@@ -273,6 +273,165 @@ def bit_fizzle(length):
     return out
 
 
+# --- York heard (src/game/york.h; docs/BACKLOG.md, "York looking real": "The town has no sound of
+# its own now. A rain hiss all round ... drips from the eaves; music muffled behind a pub's door as
+# you pass it", and "the thunder a few seconds after, louder the nearer the flash"). Not synthwave:
+# the street as it is. Each at its own rate, made with one-pole filters at that rate
+
+
+def one_pole(rate, cutoff):
+    """A one-pole low-pass's coefficient at rate (samples a second) for cutoff (Hz)"""
+    return 1.0 - math.exp(-2.0 * math.pi * cutoff / rate)
+
+
+def looped(samples, fade):
+    """A loop with no click where it goes round: its last fade samples crossfaded into its first
+    (equal power), then cut off: len(samples) - fade long"""
+    n = len(samples) - fade
+    out = list(samples[:n])
+    for i in range(fade):
+        a = math.sin(0.5 * math.pi * i / fade)
+        out[i] = samples[i] * a + samples[n + i] * math.cos(0.5 * math.pi * i / fade)
+    return out
+
+
+YORK_RAIN_RATE = 11025
+
+
+def rain(length):
+    """Rain all round, steady: a hiss (noise, its lows and highest highs taken off) and the patter
+    of drops on the stones and the slates (a click of noise each, a few ms, ~150 a second, each
+    its own loudness), a little low roar of it on the river. A loop (looped)"""
+    rate = YORK_RAIN_RATE
+    rng = random.Random(23)
+    fade = int(rate * 0.25)
+    n = int(rate * length) + fade
+    out = []
+    lo = hi = roar = 0.0
+    a_hi, a_lo, a_roar = one_pole(rate, 3800), one_pole(rate, 500), one_pole(rate, 180)
+    drops = []
+    for i in range(n):
+        x = rng.uniform(-1, 1)
+        hi += a_hi * (x - hi)  # under 3.8 kHz...
+        lo += a_lo * (hi - lo)  # ... and the lows off it
+        roar += a_roar * (x - roar)
+        if rng.random() < 150 / rate:
+            drops.append([rng.uniform(0.2, 1.0), int(rate * rng.uniform(0.002, 0.007))])
+        patter = 0.0
+        for d in drops:
+            patter += rng.uniform(-1, 1) * d[0]
+            d[0] *= 0.8
+            d[1] -= 1
+        drops = [d for d in drops if d[1] > 0]
+        out.append(0.55 * (hi - lo) + 0.18 * patter + 1.4 * roar)
+    return looped(out, fade)
+
+
+YORK_THUNDER_RATE = 8000
+
+
+def thunder(length):
+    """Thunder: the crack (a burst of noise, gone in a tenth of a second), then its roll: deep
+    noise (brown: each sample the last plus a little noise, kept from wandering off) under 160 Hz,
+    rolling in four swells, each fainter, dying away"""
+    rate = YORK_THUNDER_RATE
+    rng = random.Random(41)
+    out = []
+    brown = low = low2 = crack = 0.0
+    a1, a2, a_crack = one_pole(rate, 160), one_pole(rate, 110), one_pole(rate, 1800)
+    swells = ((0.35, 0.18, 1.0), (1.0, 0.35, 0.8), (1.9, 0.45, 0.55), (3.0, 0.7, 0.3))
+    for i in range(int(rate * length)):
+        t = i / rate
+        x = rng.uniform(-1, 1)
+        brown = 0.985 * brown + 0.12 * x
+        low += a1 * (brown - low)
+        low2 += a2 * (low - low2)
+        crack += a_crack * (x - crack)
+        roll = sum(a * math.exp(-((t - at) / width) ** 2) for at, width, a in swells)
+        roll += 0.35 * math.exp(-t * 0.9) * min(1.0, t / 0.08)
+        out.append(low2 * 9.0 * roll + crack * 0.9 * math.exp(-t * 28.0))
+    # (its very end faded to nothing)
+    tail = int(rate * 0.4)
+    for i in range(tail):
+        out[len(out) - tail + i] *= 1.0 - i / tail
+    return out
+
+
+def drip(length):
+    """A drip off the eaves into the wet: a drop's plink (a note gliding up an octave in its first
+    hundredth of a second as the bubble it makes closes, dying away fast) on a tick of noise"""
+    rng = random.Random(5)
+    out = []
+    phase = 0.0
+    for i in range(int(RATE * length)):
+        t = i / RATE
+        f = 900.0 * (1.0 + min(1.0, t / 0.012))
+        phase += 2.0 * math.pi * f / RATE
+        out.append(math.sin(phase) * math.exp(-t * 40.0) * min(1.0, t / 0.001) +
+                   rng.uniform(-1, 1) * 0.3 * math.exp(-t * 600.0))
+    return out
+
+
+YORK_PUB_RATE = 8000
+
+
+def pub(bars):
+    """The pub's music through its shut door (the user: "music muffled behind a pub's door as you
+    pass it"): a band's bass drum on every beat, its bass line, a guitar's chords on the off beats,
+    a crowd's talk under it; all of it through the door (nothing much over 500 Hz). 120 beats a
+    minute in A minor, bars of four: a loop of whole bars, so it goes round on the beat"""
+    rate = YORK_PUB_RATE
+    beat = rate // 2
+    n = beat * 4 * bars
+    rng = random.Random(97)
+    bass_notes = ("A1", "A1", "C2", "D2", "A1", "A1", "G1", "E1")
+    chords = (("A3", "C4", "E4"), ("A3", "C4", "E4"), ("G3", "B3", "D4"), ("E3", "G#3", "B3"))
+    out = [0.0] * n
+    for b in range(n // beat):
+        at = b * beat
+        # The bass drum: a thump, its pitch falling
+        phase = 0.0
+        for i in range(int(rate * 0.25)):
+            t = i / rate
+            phase += 2.0 * math.pi * (55.0 + 50.0 * math.exp(-t * 30.0)) / rate
+            out[(at + i) % n] += math.sin(phase) * math.exp(-t * 14.0) * 0.9
+        # The bass: a plucked saw
+        f = note(bass_notes[b % len(bass_notes)])
+        for i in range(beat):
+            t = i / rate
+            out[(at + i) % n] += (2.0 * ((f * t) % 1.0) - 1.0) * math.exp(-t * 5.0) * 0.45
+        # The chords on the off beat: strummed (each string a little later)
+        chord = chords[(b // 2) % len(chords)]
+        for k, name in enumerate(chord):
+            g = note(name)
+            start = at + beat // 2 + k * int(rate * 0.012)
+            for i in range(int(rate * 0.22)):
+                t = i / rate
+                out[(start + i) % n] += (2.0 * ((g * t) % 1.0) - 1.0) * math.exp(-t * 9.0) * 0.16
+    # The crowd's talk: noise in the voices' band, swelling and falling, crossfaded round
+    fade = int(rate * 0.3)
+    talk = []
+    lo = hi = 0.0
+    a_lo, a_hi = one_pole(rate, 700), one_pole(rate, 250)
+    for i in range(n + fade):
+        x = rng.uniform(-1, 1)
+        lo += a_lo * (x - lo)
+        hi += a_hi * (lo - hi)
+        talk.append((lo - hi) * (0.6 + 0.4 * math.sin(2.0 * math.pi * i / rate * 0.7 + 1.3 * math.sin(i / rate * 0.31))))
+    talk = looped(talk, fade)
+    # Through the door: everything darkened twice over (twice round, so its start follows its end)
+    door = door2 = 0.0
+    a_door = one_pole(rate, 520)
+    muffled = []
+    for lap in range(2):
+        for i in range(n):
+            door += a_door * (out[i] + 1.2 * talk[i] - door)
+            door2 += a_door * (door - door2)
+            if lap == 1:
+                muffled.append(door2)
+    return muffled
+
+
 def mix(*parts):
     length = max(len(p) for p in parts)
     return [sum(p[i] for p in parts if i < len(p)) for i in range(length)]
@@ -309,6 +468,24 @@ def write(name, samples, volume, rate=RATE):
         w.setframerate(rate)
         w.writeframes(b"".join(struct.pack("<h", v) for v in values))  # WAV is little-endian
     print(f"{name}: {len(samples) / rate:.2f} s, {len(values) * 2} bytes")
+
+
+def write8(name, samples, volume, rate):
+    """As write, but 8 bits a sample (jo's JoSoundMono8Bit: signed, a byte each): half the sound
+    RAM, for what hides its grain (the rain's hiss, the pub's music through its door)"""
+    peak = max(abs(s) for s in samples) or 1.0
+    values = [max(-127, min(127, int(round(s / peak * volume * 127)))) for s in samples]
+    here = os.path.dirname(__file__)
+    with open(os.path.join(here, "..", "cd", name + ".PCM"), "wb") as f:
+        f.write(bytes(v & 0xFF for v in values))
+    previews = os.path.join(here, "..", "tests", "build", "sounds")
+    os.makedirs(previews, exist_ok=True)
+    with wave.open(os.path.join(previews, name + ".wav"), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b"".join(struct.pack("<h", v * 256) for v in values))
+    print(f"{name}: {len(samples) / rate:.2f} s, {len(values)} bytes")
 
 
 if __name__ == "__main__":
@@ -358,3 +535,11 @@ if __name__ == "__main__":
     write("BITFIZ", bit_fizzle(0.22), 0.35)
     # Switched on: its wake, three syllables up a major chord, E5 G#5 B5, the last held a little
     write("BITON", bit_voice([(0.0, 0.05, note("E5")), (0.06, 0.05, note("G#5")), (0.12, 0.12, note("B5"))], 0.0), 0.45)
+
+    # York heard (sound.c, sound_york...): the rain's loop (2 s, 8 bits: the hiss hides their
+    # grain), the thunder (4.5 s, 16 bits: its tail's quiet), a drip, the pub's music (two bars at
+    # 120, 8 bits: through its door)
+    write8("RAIN", rain(2.0), 0.9, YORK_RAIN_RATE)
+    write("THUNDER", thunder(4.5), 1.0, YORK_THUNDER_RATE)
+    write("DRIP", drip(0.16), 0.9)
+    write8("PUB", pub(2), 0.9, YORK_PUB_RATE)

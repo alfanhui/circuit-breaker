@@ -1,5 +1,5 @@
 # Freeze view (pause menu; level.c, level_view_begin; the user, 2026-11-25: "Is there a pause whats
-# drawn and move about option"). In the bank's middle: paused, Freeze view on (L seven times, R), the
+# drawn and move about option"). In the bank's middle: paused, Freeze view on (L six times, R), the
 # camera raised and pulled back, looking down (B + up, then down, then C + down): only what your
 # view sent shows, cut where it cut it. Then Freeze view off: everything, uncut, for comparison
 boot_at 0880
@@ -8,7 +8,7 @@ wait 3
 shot fz_0_play
 press start
 wait 0.3
-press l 7
+press l 6
 press r
 wait 0.3
 shot fz_1_menu

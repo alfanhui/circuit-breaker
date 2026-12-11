@@ -158,9 +158,11 @@
 // Most roofs go all the way down (a tower, a crate). A bar has a bottom too: it floats, and you
 // pass under it if your head clears its bottom (a duct, a pipe: walking, WALKER_HEAD; sliding,
 // WALKER_SLIDE_HEAD). Its top is a roof like any other
-// The corridor (5), its grey box (29) and Low Work RAM's towers (256): 290. 12 bytes each, 3.6 KB.
-// The walker narrows it to the roofs near you each time (walker.c, roofs_near): a bounds test each
-#define WALKER_AREA_RECTS_MAX 300
+// The corridor (5), its grey box (29) and Low Work RAM's towers (256): 290. York since its
+// slopes and raised pavements (2026-12-08): its street's level strips, three across each, ~470.
+// 12 bytes each, 6 KB. The walker narrows it to the roofs near you each time (walker.c,
+// roofs_near): a bounds test each
+#define WALKER_AREA_RECTS_MAX 512
 
 typedef struct
 {
@@ -203,6 +205,13 @@ typedef struct
 	signed char lag;	   // the eye's lag behind a step up (or down): walker_step_lag
 	unsigned char slide;   // frames left of a slide under a bar (0: not sliding)
 	unsigned char move;	   // WALKER_MOVE_...: the move you're in the middle of (walker_move)
+	/*
+	 * Your pace, set from outside (walker_init: 0): the speed forwards you walk at, x256 a frame.
+	 * 0 is the city's: WALKER_FORWARD_SPEED, then a run the longer forward's held. Anything else
+	 * is all there is: no run but the pace, backing off at three quarters of it (York:
+	 * a walk, and a jog with L)
+	 */
+	int pace;
 } walker;
 
 void walker_area_clear(walker_area *a);

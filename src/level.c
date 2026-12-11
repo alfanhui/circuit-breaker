@@ -126,7 +126,7 @@ static jo_3d_mesh corridor_mesh;
 static int low_texture_id = 0;
 static int high_texture_id = 0;
 static int base_texture_id = 0;
-// The city towers' sides' piers (tools/make_deco.py; the pause menu's "City walls"), in two copies:
+// The city towers' sides' piers (tools/make_deco.py; features.h's CITY_WALLS), in two copies:
 // for a side listed upright and one lying (level_face_textured has why)
 static int piers_upright_texture_id = 0;
 static int piers_lying_texture_id = 0;
@@ -2848,10 +2848,10 @@ static void grey_side_add(level_mesh *m, int i, int which, bool along_x, int lin
 	unsigned planes = test | tall;
 	int side_nearest = 0x7fffffff; // its nearer end's distance (city_reach), for the orange strip
 	/*
-	 * A city tower's side's texture (the pause menu's "City walls": grey or piers). Not the
-	 * hubs': lit, a flat colour of their own, to be seen from afar. Nor the corridor's boxes
+	 * A city tower's side's texture (features.h's CITY_WALLS: grey or piers). Not the hubs': lit,
+	 * a flat colour of their own, to be seen from afar. Nor the corridor's boxes
 	 */
-	const int walls = b->floor == CITY_GROUND && !b->lit ? settings_value(&game_settings, SETTING_CITY_WALLS) : CITY_WALLS_GREY;
+	const int walls = b->floor == CITY_GROUND && !b->lit ? CITY_WALLS : CITY_WALLS_GREY;
 	const bool textured = walls != CITY_WALLS_GREY;
 
 	top_from = top_to = top;

@@ -1,0 +1,77 @@
+# Jamie's walk and the puddles growing (the user, 2026-12-09: "The puddles look roads, they can just
+# be water effects. If they can grow in size over the course of 10 minutes, that be great", "Improve
+# the walking animation of the character, arms are all weird"). "Jump to" "York" (as
+# york_props.steps), up the bridge to its puddle, stood there 100 seconds while the rain fills it;
+# then on up the bridge, a shot every tenth of a second (a stride's ~0.7 s: all of it), turning as
+# he goes (his side to the camera for a moment), and running
+wait_boot
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+# (the 12th: Backup RAM's kept state, Zhou's model read from the disc)
+press r
+wait 3.0
+press r
+wait 1.5
+press start
+wait 2.6
+wait 11.0
+shot gait_00_start
+hold up 1.5
+wait 0.2
+shot gait_01_puddle_early
+wait 100.0
+shot gait_02_puddle_later
+keydown up
+wait 0.8
+shot gait_03_walk
+wait 0.1
+shot gait_04_walk
+wait 0.1
+shot gait_05_walk
+wait 0.1
+shot gait_06_walk
+wait 0.1
+shot gait_07_walk
+wait 0.1
+shot gait_08_walk
+wait 0.1
+shot gait_09_walk
+keydown left
+wait 0.3
+shot gait_10_turning
+wait 0.15
+shot gait_11_turning
+keyup left
+keydown l
+wait 1.0
+shot gait_12_run
+wait 0.12
+shot gait_13_run
+wait 0.12
+shot gait_14_run
+keyup l
+keyup up
+wait 0.5
+shot gait_15_stopped

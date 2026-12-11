@@ -19,6 +19,11 @@
 #include "warp_draw.h"
 #include "game/kept.h"  // Backup RAM's kept state: Zhou Xuefeng
 #include "kept_draw.h"
+#include "game/york.h" // York: the walk up it and its fights
+#include "game/fight.h"
+#include "game/boxman.h"
+#include "york_draw.h"
+#include "utils/fastmath.h" // ASR
 #include "utils/perf.h"
 #include "game/bench.h" // BENCH: the views, and their counts
 
@@ -996,12 +1001,17 @@ static void landing_end(void); // (the data bus's arrival, below)
 
 static void kept_leave(void); // (Backup RAM's kept state, below)
 static bool in_kept;
+static void york_leave(void); // (York, below)
+static bool in_york;
+static void jump_to(int place); // (the jumps, below: York's phone box takes you back)
 
 static void restart_on_foot(void)
 {
 	landing_end(); // (caught or fallen mid-arrival: over)
 	if (in_kept)
 		kept_leave(); // (nothing catches you there: but a restart's always in the city)
+	if (in_york)
+		york_leave(); // (nor in York)
 	player_feet = feet_checkpoint;
 	if (in_cd_room)
 		cd_room_leave(); // (nothing catches you up there: but a restart's always in the city)
@@ -1266,6 +1276,722 @@ const kept *foot_kept(int *fields, const kept_rain **rain, int *light_yaw)
 }
 
 /*
+ * York (game/york.h, york_draw.h; docs/STORY.md): York at night, in the rain. For
+ * now "Jump to" "York" takes you in (jump_to). Going in, the city's freed (as Backup RAM's kept
+ * state frees it) and the town's taken: its meshes and textures (york_draw.c), and its state
+ * here (a fight, the rain, the box men: ~1.5 KB). Leaving (a jump, a restart), the town's given back
+ * first, then the city's taken again. Then, in order:
+ *
+ *   The title card (YORK_TITLE_STEPS): black, YORK, where it lies on the disc. Nothing moves.
+ *   The town comes in round Jamie (york_load_steps: the doc's "The town builds itself"), the
+ *     camera coming down from high over the bridge to behind him as it does. He's yours a few
+ *     seconds before it's done (YORK_HANDOVER_STEPS), the far end still coming in. The rain last.
+ *   Walking (york_walk; the user, 2026-12-09): a walk, L held a jog (the walker's pace: no run
+ *     the longer you hold up, no strafing, no vaults), the d-pad turning him and walking him on or
+ *     back. R held, he stands and the d-pad looks round from his eyes. In the third person: the
+ *     camera behind him, just over his head, near level, pulled in where a house is behind him
+ *     (york_camera_back). Onto a flight of steps, the climb has him (york_climb: Shenmue's
+ *     stairs), the camera still where he came on. The fights' places up the hill, in order
+ *     (york_stops): reach the next and it starts.
+ *   A fight: the pad's the fight's (fight_step), the camera side on from the south. Won: they're
+ *     left lying where they went down, and you walk on. Lost: the same fight again.
+ *
+ * Nothing of the city's here: no watchdogs, nothing to lock onto. 30 frames a second, as the city
+ * (framerate_follow)
+ */
+#define YORK_RAIN_SEED 0x7A3u
+#define YORK_LITTER_SEED 0x51Du
+/*
+ * The camera behind him: just over his head, near level, nearer (the user, 2026-12-09: "View Angle
+ * needs to be zoom in and a bit more level. The charater needs to be located a good ways in the
+ * centre"; it was 34 over his eye and 150 back, looking 9 degrees down: he was low in the picture)
+ */
+#define YORK_CAMERA_RISE 8				   // the camera over his eye (whole units)
+#define YORK_CAMERA_PITCH JO_DEG_TO_ANGLE(6) // looking down this much
+#define YORK_DROP_RISE 900				   // and this much higher as the town starts coming in
+#define YORK_DROP_PITCH JO_DEG_TO_ANGLE(40)  // looking down this much more
+/*
+ * A fight's camera, side on from the south: near, as Tekken's (the user: "The fight is too zoomed
+ * out. Take inspriation on scale based off other games like Tekken"), the fighters most of the
+ * picture's height, chest high and near level; back to keep both in as they part
+ */
+#define YORK_FIGHT_NEAR 125				   // at least this far south of the fighters' line
+#define YORK_FIGHT_SPREAD 13				   // and (their gap + YORK_FIGHT_MARGIN) x 13 / 20
+#define YORK_FIGHT_MARGIN 80
+#define YORK_FIGHT_EYE 56					   // its height over the ground (~1.3 m)
+#define YORK_FIGHT_PITCH JO_DEG_TO_ANGLE(6)
+#define YORK_OVER_STEPS 150				   // a fight over: who won shown this long
+// The walk (x256 a step, the walker's pace): ~1.8 m/s walking, ~3 m/s with L (the user: "walking
+// speed is too fast"; "L is to run a bit". It was 3 a step, up to 6 held: the city's. Then 1.125:
+// "Make walking 20% faster")
+#define YORK_WALK_PACE 346
+#define YORK_RUN_PACE 576
+// R held: the d-pad looks round from his eyes (the user: "If R held, toggle look on d-pad")
+#define YORK_LOOK_SPEED JO_DEG_TO_ANGLE(1.5) // a step, held
+#define YORK_LOOK_ACROSS JO_DEG_TO_ANGLE(85)
+#define YORK_LOOK_UP JO_DEG_TO_ANGLE(40)
+#define YORK_LOOK_DOWN JO_DEG_TO_ANGLE(30)
+#define YORK_LOOK_INSIDE 40 // the camera this near his eyes: he's not drawn (it's in his head)
+#define YORK_CAMERA_BLEND 20 // steps from one camera to the next (onto steps, off them, a look)
+
+typedef struct
+{
+	fight f;
+	york_rain rain;
+	york_litter litter;	   // blown about round you (the town's ground: feet_area)
+	boxman men[YORK_PEOPLE]; // Jamie, who's next, the last one beaten
+	york_scene scene;		   // (foot_york: what main.c draws)
+	york_climb climb;		   // on a flight of steps (flight -1: not)
+	york_storm storm;		   // the lightning, and its thunder (sound.c)
+} york_play;
+
+// The town's camera: where it is, which way it looks (yaw, ANGLE) and how far down (pitch, ANGLE)
+typedef struct
+{
+	int x, y, z, yaw, pitch;
+} town_view;
+enum
+{
+	TOWN_VIEW_WALK,
+	TOWN_VIEW_LOOK,
+	TOWN_VIEW_CLIMB,
+	TOWN_VIEW_FIGHT
+};
+static void york_view_set(const town_view *want, int mode, world_point at);
+
+static york_play *york_now = JO_NULL; // from the heap while you're there
+static bool in_york = false;
+static int york_steps = 0;		  // since you came in (60 a second)
+static int york_next = 0;			  // the next fight's stop (YORK_STOPS: all won)
+static int york_beaten = -1;		  // the last stop won: its fighter's left lying there
+static world_point york_beaten_at;  // where
+static bool york_fighting = false;
+static unsigned int york_tries = 0; // fights lost: each again with other prompts
+static int york_stride = 0;		  // Jamie's step's phase (ANGLE): his feet planted as he walks
+static int york_look_yaw = 0;		  // R held: his head turned (ANGLE, + right), and up
+static int york_look_up = 0;
+static int york_fight_back = YORK_FIGHT_NEAR; // the fight's camera's distance, easing
+// The camera now, the one it's coming from (a change of camera blends over YORK_CAMERA_BLEND),
+// which it is (-1: none yet, or after a fight's or the arrival's: no blend), and whether it's in
+// his head
+static town_view york_view_now, york_view_from;
+static int york_view_mode = -1, york_view_blend = 0;
+static bool york_view_inside = false;
+// The phone box (york_at_phone): at its door now; in it, steps since (-1: not), and the load-in's
+// step the town was at as he went in (it unloads from there)
+static bool york_at_door = false;
+static int york_calling = -1, york_call_from = 0;
+static int york_pub_x, york_pub_y; // its door (york_pub_door): its music heard round it
+#define YORK_STORM_SEED 0x6D2B79F5u
+#define YORK_PUB_HEARD 720 // from its door (~16 m): the music's this far off
+
+static void york_leave(void)
+{
+	york_draw_release(); // its memory back first, then the city's taken in its place
+	if (york_now != JO_NULL)
+		jo_free(york_now);
+	york_now = JO_NULL;
+	if (!in_york)
+		return;
+	in_york = false;
+	york_fighting = false;
+	player_feet.pace = 0; // (the city's walk, and its run)
+	view_behind(0, 0);	  // (in your head again)
+	while (!level_city_load_step(arena_corridor))
+		;
+	city_loading = false;
+	corridor_walker_area(arena_corridor, &feet_area);
+	corridor_targets(arena_corridor, &feet_targets);
+#if CITY_WATCHDOG
+	watchdog_targets_add();
+#endif
+	target_lock_init(&feet_lock);
+}
+
+static void york_enter(void)
+{
+	corridor_meshes_release(); // the city's memory, freed: it's not drawn here
+	in_york = true;		   // (from here a leave takes the city back)
+	york_now = (york_play *)jo_malloc(sizeof(york_play));
+	if (york_now == JO_NULL || !york_draw_take() || !york_area(&feet_area))
+	{
+		york_leave(); // no room: back to the city, where you were
+		return;
+	}
+	feet_targets.count = 0;
+#if CITY_WATCHDOG
+	watchdog_target_first = -1;
+#endif
+	target_lock_init(&feet_lock);
+	walker_init_at(&player_feet, york_start(), 0, 0); // on the bridge, facing up the town
+	player_feet.eye = WALKER_EYE;
+	york_rain_init(&york_now->rain, YORK_RAIN_SEED);
+	york_litter_init(&york_now->litter, YORK_LITTER_SEED);
+	york_storm_init(&york_now->storm, YORK_STORM_SEED);
+	york_pub_door(&york_pub_x, &york_pub_y);
+	for (int i = 0; i < YORK_PEOPLE; ++i)
+		boxman_init(&york_now->men[i]);
+	york_steps = 0;
+	york_next = 0;
+	york_beaten = -1;
+	york_fighting = false;
+	york_tries = 0;
+	york_now->climb.flight = -1;
+	york_stride = 0;
+	york_look_yaw = 0;
+	york_look_up = 0;
+	york_view_mode = -1;
+	york_view_blend = 0;
+	york_view_inside = false;
+	york_at_door = false;
+	york_calling = -1;
+}
+
+// The pad as a fight reads it: Jamie's on the left, facing right (forward)
+static unsigned int york_fight_pad(unsigned short pad)
+{
+	static const unsigned short digi[12] = {DIGI_UP, DIGI_DOWN, DIGI_RIGHT, DIGI_LEFT, DIGI_A, DIGI_B,
+											DIGI_C,	 DIGI_X,	DIGI_Y,		DIGI_Z,	   DIGI_L, DIGI_R};
+	static const unsigned short bits[12] = {FIGHT_PAD_UP, FIGHT_PAD_DOWN, FIGHT_PAD_FORWARD, FIGHT_PAD_BACK,
+											FIGHT_PAD_A,  FIGHT_PAD_B,	  FIGHT_PAD_C,		 FIGHT_PAD_X,
+											FIGHT_PAD_Y,  FIGHT_PAD_Z,	  FIGHT_PAD_L,		 FIGHT_PAD_R};
+	unsigned int out = 0;
+
+	for (int i = 0; i < 12; ++i)
+		if (pad & digi[i])
+			out |= bits[i];
+	return out;
+}
+
+// Where a fighter stands in the world: the fight's line runs east (-x) from its low end (Jamie's)
+static int york_fight_world_x(const york_stop *s, int side)
+{
+	return s->x - fight_x(&york_now->f, side);
+}
+
+static void york_fight_start(void)
+{
+	const york_stop *s = &york_stops[york_next];
+
+	// (Again, lost: the camera stays where it's got to)
+	if (!york_fighting)
+		york_fight_back = YORK_FIGHT_NEAR;
+	fight_init(&york_now->f, &fight_jamie, s->who, -s->half, s->half, s->seed + york_tries * 7919u);
+	york_fighting = true;
+	york_now->climb.flight = -1;
+}
+
+/*
+ * Someone's head turned to look at a point (whole units) if it's near and in front of them
+ * (boxman_look_at): they're at x, y facing yaw (walker.h: facing -sin, -cos; their right that
+ * turned a quarter clockwise, east -x)
+ */
+static void york_look_at(boxman_pose *p, int x, int y, int yaw, int at_x, int at_y)
+{
+	const int fx = -walker_sin(yaw), fy = -walker_cos(yaw), dx = at_x - x, dy = at_y - y;
+
+	boxman_look_at(p, (dx * fx + dy * fy) / 1024, (dy * fx - dx * fy) / 1024);
+}
+
+/*
+ * The box men's poses for this step (easing there: the first ease, all the way). Walking up the
+ * street, Jamie and whoever's waiting for him each turn their head to look at the other as he
+ * comes near (as Shenmue's people do); standing, each stands about their own way
+ */
+static void york_people_step(void)
+{
+	york_play *t = york_now;
+	boxman_pose p;
+	const york_stop *waiting = york_next < YORK_STOPS ? &york_stops[york_next] : JO_NULL;
+	const world_point jamie = walker_position(&player_feet);
+
+	if (york_fighting)
+	{
+		boxman_pose_fight(&p, &t->f, 0, york_steps);
+		boxman_ease(&t->men[0], &p, 1);
+		boxman_pose_fight(&p, &t->f, 1, york_steps);
+		boxman_ease(&t->men[1], &p, 1);
+	}
+	else
+	{
+		if (t->climb.flight >= 0)
+		{
+			// On a flight of steps: each foot where the climb puts it, a tread at a time
+			int foot_y[2], foot_z[2];
+
+			york_climb_feet(&t->climb, foot_y, foot_z);
+			boxman_pose_steps(&p, foot_y, foot_z, t->climb.way > 0);
+			boxman_ease(&t->men[0], &p, 1);
+		}
+		else
+		{
+			if (player_feet.forward == 0)
+				boxman_pose_idle(&p, fight_jamie.look, york_steps);
+			else
+				boxman_pose_walk(&p, york_stride, player_feet.forward);
+			if (waiting != JO_NULL)
+				york_look_at(&p, jamie.x, jamie.y, player_feet.yaw, waiting->wait_x, waiting->y);
+			boxman_ease(&t->men[0], &p, player_feet.forward == 0 ? 3 : 2);
+		}
+		if (waiting != JO_NULL)
+		{
+			boxman_pose_idle(&p, waiting->who->look, york_steps);
+			york_look_at(&p, waiting->wait_x, waiting->y, york_next == 0 ? 0 : 0x8000, jamie.x, jamie.y);
+		}
+		else
+			boxman_pose_stand(&p);
+		boxman_ease(&t->men[1], &p, 3);
+	}
+	boxman_pose_down(&p);
+	boxman_ease(&t->men[2], &p, 3);
+}
+
+/*
+ * The camera as the town comes in (and on the title card before it, where nothing's drawn): from
+ * high over the bridge behind Jamie, looking down at him, coming down to where it is walking. The
+ * last of the drop the slowest (a square)
+ */
+static void york_arrival_camera(int load)
+{
+	const int total = york_load_steps() - YORK_HANDOVER_STEPS; // (down by the time you walk)
+	const int left = load < 0 ? total : total - load; // (> 0: it's over at total)
+	const int rise = YORK_CAMERA_RISE + YORK_DROP_RISE * left / total * left / total;
+
+	player1.bike.position = walker_position(&player_feet);
+	view_behind(0, -YORK_CAMERA_BACK); // facing north (yaw 0): behind him's south (+y)
+	view_on_foot(player_feet.yaw, 0, 0,
+				 -walker_height(&player_feet) - (walker_eye(&player_feet) - WALKER_EYE_RIDING) - rise);
+	view_head_aim(0, -(YORK_CAMERA_PITCH + YORK_DROP_PITCH * left / total));
+	view_follow(&player1.bike);
+}
+
+// A fight's step: the pad's its, its sounds; then the camera, side on, between the two
+static void york_fight_step(unsigned short struck)
+{
+	york_play *t = york_now;
+	const york_stop *s = &york_stops[york_next];
+	fight *f = &t->f;
+
+	fight_step(f, york_fight_pad(press_latch_held(&pad1_presses)), york_fight_pad(struck));
+	sound_fight(f->events);
+	// Its middle, the camera's focus: before an end moves you on
+	player1.bike.position.x = (short)((york_fight_world_x(s, 0) + york_fight_world_x(s, 1)) / 2);
+	player1.bike.position.y = s->y;
+	if (f->phase == FIGHT_OVER && f->phase_timer >= YORK_OVER_STEPS)
+	{
+		if (f->winner == 0)
+		{
+			// Won: they're left lying there (their box man as it went down), and you walk on from
+			// where you stood, facing up the town
+			const world_point at = {(short)york_fight_world_x(s, 0), s->y};
+
+			york_beaten = york_next;
+			york_beaten_at.x = (short)york_fight_world_x(s, 1);
+			york_beaten_at.y = s->y;
+			t->men[2] = t->men[1];
+			boxman_init(&t->men[1]);
+			++york_next;
+			york_fighting = false;
+			walker_init_at(&player_feet, at, s->z, 0);
+			player_feet.eye = WALKER_EYE;
+			return;
+		}
+		// Lost: the same fight again, other prompts
+		++york_tries;
+		york_fight_start();
+	}
+	// Near, and back as they part (easing: no lurch as one's knocked away)
+	{
+		const int gap = fight_x(f, 1) - fight_x(f, 0);
+		int want = (gap + YORK_FIGHT_MARGIN) * YORK_FIGHT_SPREAD / 20;
+
+		if (want < YORK_FIGHT_NEAR)
+			want = YORK_FIGHT_NEAR;
+		york_fight_back += (want - york_fight_back) / 8;
+	}
+	{
+		const world_point middle = player1.bike.position;
+		town_view want;
+
+		want.x = middle.x;
+		want.y = middle.y + york_fight_back; // south of them, facing north
+		want.z = s->z + YORK_FIGHT_EYE;
+		want.yaw = 0;
+		want.pitch = YORK_FIGHT_PITCH;
+		york_view_set(&want, TOWN_VIEW_FIGHT, middle);
+	}
+	view_follow(&player1.bike);
+}
+
+/*
+ * One step there (breach_step, on foot): the rain, then the title card and the town coming in,
+ * or a fight. true: done (the step's theirs); false: walking (york_walk)
+ */
+static bool york_step_timed(unsigned short struck);
+
+// The debug line's "ts" (utils/perf.h): the town's step, timed
+static bool york_step(unsigned short struck)
+{
+	const int frc = jo_time_get_frc();
+	const bool took = york_step_timed(struck);
+
+	perf_part_add(PERF_TOWN_STEP, frc);
+	return took;
+}
+
+static bool york_step_timed(unsigned short struck)
+{
+	york_play *t = york_now;
+	const int load = york_steps - YORK_TITLE_STEPS;
+
+	++york_steps;
+	// Round the camera's focus (you, or the fight's middle), on its ground; arriving once the town's
+	// in (and gone first as it unloads)
+	york_rain_step(&t->rain, player1.bike.position,
+					 york_fighting ? york_stops[york_next].z : walker_height(&player_feet),
+					 load >= york_load_steps() && york_calling < 0);
+	// The litter blown about round you, arriving with the rain
+	york_litter_step(&t->litter, &feet_area, player1.bike.position, load >= york_load_steps() && york_calling < 0);
+	// The storm over the town once the rain's come: a flash now and then, its thunder after
+	{
+		const int heard = york_storm_step(&t->storm, load >= york_load_steps() && york_calling < 0);
+
+		if (heard > 0)
+			sound_york_thunder(heard - 1);
+	}
+	/*
+	 * In the phone box: the camera where it was, the town unloading round him in reverse, then
+	 * black a moment, and you're back in Backup RAM's kept state (York's save unfinished)
+	 */
+	if (york_calling >= 0)
+	{
+		if (++york_calling * YORK_UNLOAD_SPEED >= york_call_from + 40)
+		{
+			jump_to(JUMP_KEPT); // (York given back: nothing of it's used after this)
+			return true;
+		}
+		york_view_set(&york_view_now, york_view_mode, walker_position(&player_feet));
+		york_people_step();
+		return true;
+	}
+	if (load < york_load_steps() - YORK_HANDOVER_STEPS)
+	{
+		york_arrival_camera(load);
+		york_people_step();
+		return true;
+	}
+	if (york_fighting)
+	{
+		york_fight_step(struck);
+		york_people_step();
+		return true;
+	}
+	return false;
+}
+
+/*
+ * The camera wanted (its mode's), blended from the last one over a change of camera (onto steps,
+ * off them, into his eyes, a fight and after it), then set. at: what stands in for the cycle's
+ * place (the sectors drawn, the culling): him, or a fight's middle
+ */
+static void york_view_set(const town_view *want, int mode, world_point at)
+{
+	town_view v = *want;
+
+	if (mode != york_view_mode)
+	{
+		if (york_view_mode >= 0)
+		{
+			york_view_from = york_view_now;
+			york_view_blend = YORK_CAMERA_BLEND;
+		}
+		york_view_mode = mode;
+	}
+	if (york_view_blend > 0)
+	{
+		// The old one's share, eased (the last of the way slowest)
+		const int k = york_view_blend * york_view_blend * 1024 / (YORK_CAMERA_BLEND * YORK_CAMERA_BLEND);
+		const int turn = ((york_view_from.yaw - v.yaw + 0x8000) & 0xFFFF) - 0x8000;
+
+		--york_view_blend;
+		v.x += (york_view_from.x - v.x) * k / 1024;
+		v.y += (york_view_from.y - v.y) * k / 1024;
+		v.z += (york_view_from.z - v.z) * k / 1024;
+		v.pitch += (york_view_from.pitch - v.pitch) * k / 1024;
+		v.yaw = (v.yaw + turn * k / 1024) & 0xFFFF;
+	}
+	york_view_now = v;
+	{
+		const world_point feet = walker_position(&player_feet);
+		const int dx = feet.x - v.x, dy = feet.y - v.y;
+
+		// (any camera: going into his eyes, coming back out)
+		york_view_inside = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) < YORK_LOOK_INSIDE;
+	}
+	player1.bike.position = at;
+	player1.bike.heading = (unsigned char)(((v.yaw + 0x2000) >> 14) & 3); // (the camera's: what's seen)
+	view_behind(at.x - v.x, at.y - v.y);
+	view_on_foot(v.yaw, 0, 0, WALKER_EYE_RIDING - v.z);
+	view_head_aim(0, -v.pitch);
+}
+
+/*
+ * One step walking the town (the user, 2026-12-09): the d-pad turns him and walks him on or back,
+ * L held a jog; R held, he stands and the d-pad looks round. On a flight of steps the climb has
+ * him: up held on, let go he stands, down pressed he turns about. Then the camera, his body, and
+ * the next fight if he's there
+ */
+static void york_walk(unsigned short struck)
+{
+	york_play *t = york_now;
+	const unsigned short held = press_latch_held(&pad1_presses);
+	const int left = (held & DIGI_LEFT) != 0, right = (held & DIGI_RIGHT) != 0;
+	const int up = (held & DIGI_UP) != 0, down = (held & DIGI_DOWN) != 0;
+	const bool look = (held & DIGI_R) != 0 && t->climb.flight < 0, run = (held & DIGI_L) != 0;
+	town_view want;
+	int mode;
+
+	if (t->climb.flight >= 0)
+	{
+		int x, y, z, yaw;
+		const bool on = york_climb_step(&t->climb, up && !down, (struck & DIGI_DOWN) != 0, run);
+
+		york_climb_where(&t->climb, &x, &y, &z, &yaw);
+		if (on)
+		{
+			// Where the climb has him: the walker's place is his for all else (it doesn't walk)
+			player_feet.x = x * WALKER_SUB;
+			player_feet.y = y * WALKER_SUB;
+			player_feet.z = z * WALKER_SUB;
+			player_feet.yaw = yaw;
+			player_feet.forward = 0;
+			player_feet.side = 0;
+		}
+		else
+		{
+			// Off its foot or its head: walking on from there, the way he faces
+			const world_point at = {(short)x, (short)y};
+			const int eye = player_feet.eye;
+
+			walker_init_at(&player_feet, at, walker_area_height(&feet_area, x, y), yaw);
+			player_feet.eye = eye;
+			player_feet.forward = up && !down ? (run ? YORK_RUN_PACE : YORK_WALK_PACE) : 0; // (walking on)
+			t->climb.flight = -1;
+		}
+	}
+	else
+	{
+		walker_controls controls;
+		const int was_x = player_feet.x, was_y = player_feet.y;
+
+		controls.turn = 0;
+		controls.move = 0;
+		controls.strafe = 0;
+		controls.look_x = 0;
+		controls.look_y = 0;
+		if (look)
+		{
+			// Stood, looking round from his eyes, as far as a head turns
+			york_look_yaw += (right - left) * YORK_LOOK_SPEED;
+			york_look_up += (up - down) * YORK_LOOK_SPEED;
+			york_look_yaw = york_look_yaw > YORK_LOOK_ACROSS	  ? YORK_LOOK_ACROSS
+							  : york_look_yaw < -YORK_LOOK_ACROSS ? -YORK_LOOK_ACROSS
+																	  : york_look_yaw;
+			york_look_up = york_look_up > YORK_LOOK_UP	  ? YORK_LOOK_UP
+							 : york_look_up < -YORK_LOOK_DOWN ? -YORK_LOOK_DOWN
+																  : york_look_up;
+		}
+		else
+		{
+			controls.turn = (signed char)(right - left);
+			controls.move = (signed char)(up - down);
+			york_look_yaw = 0;
+			york_look_up = 0;
+		}
+		player_feet.pace = run ? YORK_RUN_PACE : YORK_WALK_PACE;
+		walker_update(&player_feet, controls, &feet_area);
+		york_stride = (york_stride + boxman_stride_step(player_feet.forward)) & 0xFFFF;
+		// Onto a flight's steps (any way: from its foot, its head, its side): the climb has him
+		{
+			const world_point at = walker_position(&player_feet);
+
+			if (york_climb_start(&t->climb, at.x, at.y, walker_height(&player_feet), player_feet.x - was_x,
+								   player_feet.y - was_y, player_feet.yaw))
+				player_feet.forward = 0;
+		}
+	}
+	// The camera: behind him on the steps (tilted up them or down), in his eyes looking round, else behind him
+	{
+		const world_point at = walker_position(&player_feet);
+		const int z = walker_height(&player_feet), yaw = player_feet.yaw;
+
+		if (t->climb.flight >= 0)
+		{
+			mode = TOWN_VIEW_CLIMB;
+			york_climb_camera(&t->climb, &want.x, &want.y, &want.z, &want.yaw, &want.pitch);
+		}
+		else if (look)
+		{
+			mode = TOWN_VIEW_LOOK;
+			want.x = at.x;
+			want.y = at.y;
+			want.z = z + walker_eye(&player_feet);
+			want.yaw = (yaw + york_look_yaw) & 0xFFFF;
+			want.pitch = -york_look_up;
+		}
+		else
+		{
+			// Behind him: the way he faces (walker.h: (-sin, -cos), x1024) times how far it can go;
+			// down for his step, a landing's dip, a stair the eye's still catching up with
+			const int eye = z + walker_eye(&player_feet) + YORK_CAMERA_RISE;
+			const int back = york_camera_back(&feet_area, at, yaw, eye);
+
+			mode = TOWN_VIEW_WALK;
+			want.x = at.x + ASR(walker_sin(yaw) * back, 10);
+			want.y = at.y + ASR(walker_cos(yaw) * back, 10);
+			want.z = eye - walker_bob(&player_feet) - walker_dip(&player_feet) - walker_step_lag(&player_feet);
+			want.yaw = yaw;
+			want.pitch = YORK_CAMERA_PITCH;
+		}
+		york_view_set(&want, mode, at);
+		if (york_next < YORK_STOPS && t->climb.flight < 0 && york_stop_reached(york_next, at, z))
+			york_fight_start();
+		// At the phone box's door: A, and he's in it (not drawn: its sides hide him), the town
+		// unloading from where it's got to
+		york_at_door = t->climb.flight < 0 && !look && !york_fighting && york_at_phone(at.x, at.y, yaw);
+		if (york_at_door && (struck & DIGI_A))
+		{
+			const int load = york_steps - YORK_TITLE_STEPS;
+
+			york_at_door = false;
+			york_calling = 0;
+			york_call_from = load < york_load_steps() ? load : york_load_steps();
+			player_feet.forward = 0;
+		}
+	}
+	york_people_step();
+}
+
+static void york_put_person(york_person *p, const boxman *man, const fight_fighter *who, int x, int y, int z, int yaw)
+{
+	p->man = man;
+	p->who = who;
+	p->x = (short)x;
+	p->y = (short)y;
+	p->z = (short)z;
+	p->yaw = yaw;
+	p->on = true;
+}
+
+bool foot_york_debug(york_debug *d)
+{
+	const york_play *t = york_now;
+
+	if (!in_york || t == JO_NULL || !view_is_on_foot())
+		return false;
+	d->x = player_feet.x / WALKER_SUB;
+	d->y = player_feet.y / WALKER_SUB;
+	d->z = player_feet.z / WALKER_SUB;
+	d->yaw = player_feet.yaw;
+	d->speed = player_feet.forward;
+	d->camera = york_view_mode >= TOWN_VIEW_WALK && york_view_mode <= TOWN_VIEW_FIGHT ? "WLCF"[york_view_mode] : '-';
+	d->flight = t->climb.flight;
+	d->half = t->climb.p2;
+	d->next = york_next;
+	d->lost = (int)york_tries;
+	d->f = york_fighting ? &t->f : JO_NULL;
+	return true;
+}
+
+const york_scene *foot_york(void)
+{
+	york_play *t = york_now;
+	york_scene *sc;
+
+	if (!in_york || t == JO_NULL || !view_is_on_foot())
+		return JO_NULL;
+	sc = &t->scene;
+	sc->steps = york_steps;
+	sc->rain = &t->rain;
+	sc->litter = &t->litter;
+	sc->fight = york_fighting ? &t->f : JO_NULL;
+	sc->view_yaw = york_view_now.yaw;
+	sc->phone = york_at_door;
+	sc->unload = york_calling < 0 ? 0 : york_steps - YORK_TITLE_STEPS - (york_call_from - york_calling * YORK_UNLOAD_SPEED);
+	sc->stride = york_fighting || york_view_inside || york_calling >= 0 ? -1 : york_stride;
+	sc->flash = york_storm_light(&t->storm);
+	for (int i = 0; i < YORK_PEOPLE; ++i)
+		sc->people[i].on = false;
+	if (york_fighting)
+	{
+		// Side on: Jamie west (on the left) facing east, them east facing west
+		const york_stop *s = &york_stops[york_next];
+
+		sc->centre.x = (short)york_fight_world_x(s, 0);
+		sc->centre.y = s->y;
+		york_put_person(&sc->people[0], &t->men[0], &fight_jamie, york_fight_world_x(s, 0), s->y, s->z, 0x4000);
+		york_put_person(&sc->people[1], &t->men[1], s->who, york_fight_world_x(s, 1), s->y, s->z, 0xC000);
+	}
+	else
+	{
+		const world_point at = walker_position(&player_feet);
+
+		sc->centre = at;
+		if (!york_view_inside && york_calling < 0) // (in his head, looking round from his eyes; in the phone box: not drawn)
+			york_put_person(&sc->people[0], &t->men[0], &fight_jamie, at.x, at.y, walker_height(&player_feet),
+							  player_feet.yaw);
+		// Who's next, waiting: facing the way you'll come (Shaz up at the steps you come down;
+		// the rest down the hill)
+		if (york_next < YORK_STOPS)
+		{
+			const york_stop *s = &york_stops[york_next];
+
+			york_put_person(&sc->people[1], &t->men[1], s->who, s->wait_x, s->y, s->z, york_next == 0 ? 0 : 0x8000);
+		}
+	}
+	if (york_beaten >= 0)
+	{
+		const york_stop *s = &york_stops[york_beaten];
+
+		york_put_person(&sc->people[2], &t->men[2], s->who, york_beaten_at.x, york_beaten_at.y, s->z, 0xC000);
+	}
+	return sc;
+}
+
+/*
+ * York heard (sound.h, sound_york), every frame, there or not: the rain as much of it as is falling
+ * (arriving; going, in the phone box), quieter where you're sheltered (in the phone box, as
+ * sheltered as through the Bar); the pub's music by how near its door you are (or the fight is)
+ */
+static void york_heard(void)
+{
+	int x, y, dx, dy, near;
+
+	if (!in_york || york_now == JO_NULL)
+	{
+		sound_york(false, 0, 0, 0);
+		return;
+	}
+	if (york_fighting)
+	{
+		x = york_stops[york_next].x;
+		y = york_stops[york_next].y;
+	}
+	else
+	{
+		const world_point at = walker_position(&player_feet);
+
+		x = at.x;
+		y = at.y;
+	}
+	dx = x > york_pub_x ? x - york_pub_x : york_pub_x - x;
+	dy = y > york_pub_y ? y - york_pub_y : york_pub_y - y;
+	near = 256 - ((dx > dy ? dx + dy / 2 : dy + dx / 2) << 8) / YORK_PUB_HEARD; // (how far: an octagon's)
+	sound_york(true, york_now->rain.falling * 256 / YORK_DROPS, york_calling >= 0 ? YORK_SHELTER_FULL : york_shelter(x, y),
+			   near);
+}
+
+/*
  * The data bus's ride to High Work RAM (game/warp.h): the loading screen for it. For now "Jump to"
  * "data bus" starts it (jump_to), and it ends where it started, on Low's corner: High Work RAM
  * isn't built, so there's nothing to load yet, and it's told so at once (warp_loaded): it cruises
@@ -1519,7 +2245,7 @@ static void walk_step(unsigned short struck)
 		const world_point pad = city_hub_middle(arena_corridor->side, arena_corridor->wall,
 												(arena_corridor->across_min + arena_corridor->across_max) >> 1);
 		const world_point at = walker_position(&player_feet);
-		const bool on_pad = at.x >= pad.x - CITY_LIFT_PAD && at.x <= pad.x + CITY_LIFT_PAD && at.y >= pad.y - CITY_LIFT_PAD &&
+		const bool on_pad = !in_york && at.x >= pad.x - CITY_LIFT_PAD && at.x <= pad.x + CITY_LIFT_PAD && at.y >= pad.y - CITY_LIFT_PAD &&
 							at.y <= pad.y + CITY_LIFT_PAD && walker_height(&player_feet) == hub->height;
 
 		const bool was_carried = lift_carries(&cd_lift);
@@ -1594,7 +2320,8 @@ static void walk_step(unsigned short struck)
 	// view's eye is the cycle's, 35 up: walker_eye's above it)
 	view_on_foot(player_feet.yaw, controls.look_x, controls.look_y,
 				 walker_bob(&player_feet) + walker_dip(&player_feet) + walker_step_lag(&player_feet) -
-					 walker_height(&player_feet) - (walker_eye(&player_feet) - WALKER_EYE_RIDING));
+					 walker_height(&player_feet) - (walker_eye(&player_feet) - WALKER_EYE_RIDING) -
+					 (in_york ? YORK_CAMERA_RISE : 0)); // (York: from behind you, above)
 	// At the panel the head's lifted a little (the view eases to it): the desk's top at the
 	// screen's foot, the window and the panel's two sides above (CD_ROOM_STAND)
 	if (at_panel)
@@ -1617,7 +2344,7 @@ static void walk_step(unsigned short struck)
 		int on_hub = -1;
 
 		// Up in the CD block's room the city's unloaded: they hold where they are till you're back
-		for (int i = 0; i < CITY_WATCHDOGS && !in_cd_room && !in_kept; ++i)
+		for (int i = 0; i < CITY_WATCHDOGS && !in_cd_room && !in_kept && !in_york; ++i)
 		{
 			drone *d = &watchdogs[i];
 			bool sees;
@@ -1780,11 +2507,16 @@ static void breach_step(unsigned short struck)
 	}
 	if (arena_breach.phase == BREACH_ON_FOOT && in_kept)
 		kept_step(); // (then you walk as anywhere)
+	if (arena_breach.phase == BREACH_ON_FOOT && in_york && york_step(struck))
+		return; // (York: its title card, the town coming in, a fight. Else you walk)
 	if (arena_breach.phase == BREACH_ON_FOOT)
 	{
 		const int walker_frc = jo_time_get_frc(); // the debug line's "wk" (utils/perf.h)
 
-		walk_step(struck);
+		if (in_york)
+			york_walk(struck); // (York: its own walk, its steps, its camera)
+		else
+			walk_step(struck);
 		perf_part_add(PERF_WALKER, walker_frc);
 		view_follow(&player1.bike);
 		// Fallen off into a street (nothing below, for good), or caught by a watchdog: the process
@@ -2168,6 +2900,7 @@ void gamepad_input(void)
 	// The cycle's motor (sound.h): while it's you riding, and moving. Not the loop's ride in the
 	// opening, not crashed (its speed's 0 then), not through the breach or on foot
 	sound_engine(!spectating && player1.bike.speed > 0 && arena_breach.phase == BREACH_NONE, player1.bike.boost);
+	york_heard();
 	framerate_follow(); // (for the next frame: where this one's steps left you)
 }
 
@@ -2233,6 +2966,8 @@ static void jump_to(int place)
 	landing_end();		// (or from its arrival)
 	if (in_kept)
 		kept_leave(); // (or from Backup RAM's kept state: the city back first)
+	if (in_york)
+		york_leave(); // (or from York)
 	if (arena_breach.phase != BREACH_ON_FOOT)
 	{
 		arena_rounds.number = ROUND_COUNT - 1; // as init_players does, booting on foot
@@ -2263,6 +2998,8 @@ static void jump_to(int place)
 		bus_ride_start();
 	if (place == JUMP_KEPT)
 		kept_enter(); // round where you stand: the Backup tower's top
+	if (place == JUMP_YORK)
+		york_enter(); // into York: the title card first
 }
 
 void init_players(void)

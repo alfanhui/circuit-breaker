@@ -1,0 +1,67 @@
+# The street's things (the user, 2026-12-09): the phone box a K6, a few bicycles leaning on things,
+# bins by the lamps, puddles round the drains and in the low places, the litter the wind blows about
+# (sprites). "Jump to" "York" (R round the places: York is the 13th), the town coming in; up the
+# bridge at a walk (its puddle ahead on the left, litter blowing past), jogging onto the bridge's
+# foot (a bin at the bridge's head, a puddle by it), then a turn up left to the phone box by its west
+# houses, over to it (past its north puddle), and a look at it from his eyes
+wait_boot
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+# (the 12th: Backup RAM's kept state, Zhou's model read from the disc)
+press r
+wait 3.0
+press r
+wait 1.5
+press start
+wait 2.6
+wait 11.0
+shot props_00_bridge
+wait 0.3
+shot props_01_bridge_later
+hold up 1.5
+wait 0.2
+shot props_02_bridge_puddle
+keydown l
+hold up 4.6
+keyup l
+wait 0.2
+shot props_03_foot
+wait 0.4
+shot props_04_foot_later
+# A turn up left (~40 degrees: north-west), to the phone box by the houses
+hold left 0.29
+wait 0.2
+shot props_05_to_kiosk
+keydown l
+hold up 3.2
+keyup l
+wait 0.2
+shot props_06_kiosk
+# R held: stood, looking from his eyes at it
+keydown r
+hold down 0.2
+wait 0.2
+shot props_07_kiosk_look
+keyup r

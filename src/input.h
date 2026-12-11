@@ -130,6 +130,21 @@ bool foot_landing_outside(int *ahead_x, int *ahead_y, int *glow);
 // In Backup RAM's kept state (game/kept.h): the place, his form's time (fields since you came in),
 // the rain and the light (kept_draw.h: KEPT_MOOD_LIGHT, or the way you face); JO_NULL anywhere else
 const kept *foot_kept(int *fields, const kept_rain **rain, int *light_yaw);
+// In York (game/york.h): what's on the screen there (york_draw.h); JO_NULL anywhere else
+#include "york_draw.h"
+const york_scene *foot_york(void);
+// And its facts for the debug readout (main.c, debug_town): false anywhere else
+typedef struct
+{
+	int x, y, z;	   // Jamie's feet, whole units
+	int yaw;		   // the way he faces (ANGLE)
+	int speed;		   // along it, x256 a step (negative: backing off)
+	char camera;	   // 'W' walking, 'L' looking round (R held), 'C' on steps, 'F' a fight, '-' none yet
+	int flight, half;  // on steps: which flight (york_flight_get), his half-tread on it (2 a tread)
+	int next, lost;	   // the next fight's stop (YORK_STOPS: all won), fights lost
+	const fight *f;	   // a fight on: it; JO_NULL
+} york_debug;
+bool foot_york_debug(york_debug *d);
 
 // The benchmark's run (BENCH in features.h, game/bench.h): which view it's at and what each cost,
 // for main.c to show

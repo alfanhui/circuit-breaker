@@ -35,6 +35,236 @@ tests use), on the PC. **Not on a Saturn.**
 
 ---
 
+## U-16: GitHub Discussion, category Ideas (posted)
+
+**Posted 2026-12-09** with the user's go-ahead, from their account, as
+[johannes-fetz/joengine discussion #117](https://github.com/johannes-fetz/joengine/discussions/117)
+(the text below, its line breaks joined). Follow the replies there.
+
+**Drafted 2026-12-09** at the user's request: one discussion asking which of the points still open in
+`docs/SATURN_DEV_FINDINGS.md` the author wants as issues. Where they came from in one line; no
+references until he asks (they are all in SATURN_DEV_FINDINGS.md). U-13, U-14 and U-15 are items 1–3
+here: hold them until he answers. Checked first: Discussions on, categories Announcements, General,
+Ideas, Polls, Q&A, Show and tell; the only open discussion is the welcome post; open issues are #114
+and #115 (ours, unrelated).
+
+> **Title:** Ideas from the Saturn dev community: which would you like as issues?
+>
+> Hi Johannes,
+>
+> I went through the history of the SegaXtreme Discord channel #saturn-dev (2019 to now) and
+> collected what people asked for or found broken in Jo Engine. Then I checked each point against
+> the current master (`069b9a4`). Most of the old complaints are already fixed by this year's
+> rewrite, so thank you. The points below are the ones still open.
+>
+> Before opening any issues, I'd like to know which of them you'd want as issues, which you'd rather
+> leave, and which you already have in hand. I'm happy to send PRs for the small ones. I can give the
+> sources (the Discord messages and the lines of code) for any point you'd like to look at.
+>
+> **Small fixes (I can send a PR)**
+>
+> 1. File names: `jo_fs` compares names exactly, case-sensitive, on 12 characters. mkisofs with
+>    `-full-iso9660-filenames` accepts up to 31, so a longer name builds fine and is then never found,
+>    with no warning. Idea: compare ignoring case, and fail the build on a name in `cd/` longer than 12.
+> 2. The first 256-color palette is reserved for printf, even when the printf module is compiled out.
+>    Idea: don't reserve it when `JO_COMPILE_WITH_PRINTF_MODULE = 0`.
+> 3. High-speed shrink for 2D sprites: the 3D side has it, but `jo_sprite_draw*` never sets it. Idea:
+>    `jo_sprite_enable_high_speed_shrink()` / `jo_sprite_disable_high_speed_shrink()`, off by default.
+> 4. `compile.bat` and `clean.bat` add to `PATH` on every run, with no `SETLOCAL`, so after enough
+>    builds in one console `PATH` is too long and the build fails. Idea: `SETLOCAL` after `@ECHO Off`.
+> 5. The audio sample's formats are mislabeled: `A.PCM` is 8-bit stereo but is loaded as
+>    `JoSoundMono16Bit`, and the ffmpeg line with `-ac 1` (mono) says `JoSoundStereo8Bit`.
+> 6. `math.h` still carries `@bug Possible issue with jo_sin() and jo_cos()`, though the tests now
+>    check both.
+> 7. `JO_VIDEO_BUFFER_SIZE` (100 KB) is a plain `#define` in `video.c`. A makefile option, or an
+>    `#ifndef`, would let a game size it.
+> 8. `LDFILE` is set with `=`, so a game can't use its own linker script (another start address, for
+>    example) except from the command line. Idea: `LDFILE ?=`.
+>
+> **Gaps that need your view on the design**
+>
+> 9. Palettes can't be freed or reset: the color RAM allocator only grows, so a game that loads its
+>    images per level runs out. Idea: `jo_palette_free_from(id)` / `jo_palette_free_all()`, like the
+>    sprites.
+> 10. Tile maps can be read but not written: a `jo_tilemap_set_tile()` would allow animated tiles or a
+>     door that opens, without reloading the map.
+> 11. 16-color (4 bpp) cells for VDP2 layers and Tiled maps: half the VRAM, and fewer VRAM reads.
+> 12. A choice of color RAM mode (today mode 1, or mode 0 while blur is on), with the palette
+>     allocator aware of it.
+> 13. A way to print a `jo_fixed` (`%f` is now skipped safely, but nothing prints fixed-point).
+> 14. `jo_core_wait_for_slave_jobs()` polls a cache-through word with no pause. People say that on a
+>     Saturn this slows the slave down, through bus contention. A short back-off might help, but it
+>     needs measuring on hardware first.
+>
+> **Nice to have, and documentation**
+>
+> 15. VDP1 lines and polylines in the 2D API (rectangles are there now).
+> 16. A public SCU DMA call: an async copy and a wait.
+> 17. An uncached section for data both CPUs share.
+> 18. A way to run `jo_core_run()` one frame at a time, for games with their own loop.
+> 19. A GDB stub, now that the toolchain is ELF.
+> 20. SEQ/TON playback, or not, given the tracker.
+> 21. 16 bpp images on RBG0, as NBG1 has, if anyone needs them.
+> 22. Docs: which VDP2 banks and layers jo uses itself; master volume has 16 steps, though the range
+>     is 0–127; the axes and units of the 3D space; the order callbacks run in; BIN images are
+>     little-endian.
+>
+> A few older bug reports couldn't be confirmed from the code alone. I'll test those before bringing
+> them to you.
+>
+> Thanks!
+
+---
+
+## U-15: new issue (draft, not posted)
+
+**Drafted 2026-12-09** from `docs/SATURN_DEV_FINDINGS.md` O-3 (the user: "Yes, draft them"). This is a small feature, so it goes out as an issue offering a PR, not a PR sent unasked.
+
+**Checked first:**
+- `master` is still `069b9a4` (`git ls-remote`, 2026-12-09).
+- GitHub has no issue on it: searches for "shrink" and "HSS" found nothing.
+- 2D sprites build their draw mode from the state's `effect` and `clipping` only. Nothing sets `JO_VDP1_HIGH_SPEED_SHRINK` there.
+- `effect` is an `unsigned short`, so bit 12 fits.
+
+**Not tested.** This was read in the code only: nothing was built, and nothing was run in Mednafen. Some emulators don't model the shrink cost, so a Saturn is the place to measure the gain.
+
+**The "505 → 885" message, re-read 2026-12-09** with its thread (2025-05-22, Hassmaschine):
+- They drew a tile grid as VDP1 sprites, shrunk at draw time with the scale computed on the CPU. That was their own SGL code (`slInitSystem` with jo's sprite table) in a jo project of that time.
+- Turning HSS on took them from 505 to 885 sprites, "all other aspects being identical".
+- An earlier version that used pre-shrunk textures drew fewer still.
+- The message doesn't say whether this was on a Saturn or in an emulator.
+
+The issue text below says just that.
+
+**Post order:** second, after U-13.
+
+**Waiting on the user's go-ahead to post.**
+
+> **High-speed shrink for the 2D sprites too? (`jo_sprite_enable_high_speed_shrink()`)**
+>
+> Hello! A small feature idea, with what we found in the code.
+>
+> 3D textures already have high-speed shrink: it's on by default ([`3d.c:438`](https://github.com/johannes-fetz/joengine/blob/069b9a4440b93793bb6d858b77efdfa6591c43ca/jo_engine/3d.c#L438)), and `jo_3d_set_high_speed_shrink()` controls it. 2D sprites can't use it. Their draw mode is built from the effect and clipping state only ([`sprites.h:71`](https://github.com/johannes-fetz/joengine/blob/069b9a4440b93793bb6d858b77efdfa6591c43ca/jo_engine/internal/sprites.h#L71)), and no `jo_sprite_*` call sets `JO_VDP1_HIGH_SPEED_SHRINK` ([`vdp1_command_pipeline.h:131`](https://github.com/johannes-fetz/joengine/blob/069b9a4440b93793bb6d858b77efdfa6591c43ca/jo_engine/jo/vdp1_command_pipeline.h#L131)).
+>
+> **Why it would help:**
+> - VDP1 reads every texel of a texture row, however short the line it draws. With HSS it reads every other texel, so a sprite drawn smaller than its texture costs about half as much. Ymir's author explained this on SegaXtreme's #saturn-dev ([2026-11-26](https://discord.com/channels/531844227655532554/540356852773552135/1575646346122108989)).
+> - One developer there drew a tile grid as sprites shrunk at draw time, with their own VDP1 code. Turning HSS on, and changing nothing else, took them from 505 to 885 sprites ([2025-05-22](https://discord.com/channels/531844227655532554/540356852773552135/1375237512078954566)).
+> - SRL already exposes it per sprite ([2025-07-05](https://discord.com/channels/531844227655532554/540356852773552135/1391012037752127638)).
+> - Some emulators don't model this cost at all, so it's best measured on a Saturn ([2026-11-24](https://discord.com/channels/531844227655532554/540356852773552135/1574920572415119552)).
+>
+> **Proposal.** Two switches, in the style of the screen-doors filter ([`sprites.h:260`](https://github.com/johannes-fetz/joengine/blob/069b9a4440b93793bb6d858b77efdfa6591c43ca/jo_engine/jo/sprites.h#L260)):
+>
+> ```c
+> /** @brief High-speed shrink for every sprite displayed after this call: the VDP1 reads every other texel of a
+>  *  sprite drawn smaller than its texture (faster; a detail 1 pixel thin can vanish) */
+> static  __jo_force_inline void	jo_sprite_enable_high_speed_shrink(void)
+> {
+>     JO_ADD_FLAG(__jo_sprite_attributes.effect, JO_VDP1_HIGH_SPEED_SHRINK);
+> }
+>
+> /** @brief No high-speed shrink for every sprite displayed after this call (the default) */
+> static  __jo_force_inline void	jo_sprite_disable_high_speed_shrink(void)
+> {
+>     JO_REMOVE_FLAG(__jo_sprite_attributes.effect, JO_VDP1_HIGH_SPEED_SHRINK);
+> }
+> ```
+>
+> **Notes on the design:**
+> - Off by default for 2D. Many sprites are drawn at their own size, where it changes nothing (the normal-sprite command doesn't shrink). And it can drop a 1-pixel detail of a sprite drawn smaller.
+> - `effect` is an `unsigned short` ([`types.h:330`](https://github.com/johannes-fetz/joengine/blob/069b9a4440b93793bb6d858b77efdfa6591c43ca/jo_engine/jo/types.h#L330)), so bit 12 fits.
+> - The flat polygons of the `jo_sprite_draw_*` color calls also take `effect` ([`sprites.c:939`](https://github.com/johannes-fetz/joengine/blob/069b9a4440b93793bb6d858b77efdfa6591c43ca/jo_engine/sprites.c#L939)). HSS does nothing there, since they have no texture.
+>
+> If you'd like it, we'd be glad to send the PR, with its line in `Documentation/api_index.md`. If you'd rather expose the VDP1 draw-mode bits some other way, we'll follow your lead.
+>
+> Thanks for jo!
+>
+> 🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+## U-14: new issue (draft, not posted)
+
+**Drafted 2026-12-09** from `docs/SATURN_DEV_FINDINGS.md` O-2. It's a design question, so it goes out as an issue.
+
+**Scope:** only the reserved first palette. The +1 of the 8-bit indexes, and index 255 always being transparent, were settled in [#60](https://github.com/johannes-fetz/joengine/issues/60) (2026-11-10): the author kept them by design and documented them, so this draft doesn't reopen them. The end-code part of the channel's complaint is already fixed: 2D sprites turn end codes off unless `jo_sprite_add_end_codes()` asks for them (`internal/sprites.h:73`).
+
+**Checked first:**
+- `master` is still `069b9a4`.
+- GitHub search for "palette" and "CRAM" finds only #60, #72 (fixed), #112, #114, #55, #57, #58, #32. None of them is about the reserved block.
+- **What uses the first CRAM block, by grep:**
+  - `jo_printf()`'s colors.
+  - The default palette of the sprites in the 640/704 modes, until `jo_core_set_screen_palette()` changes it.
+  - Every other CRAM user (glows, tile maps, `jo_palette_load()`, `jo_create_palette()`) goes through `jo_vdp2_malloc_autosize(JO_VDP2_RAM_COLOR)`.
+- No code tests a palette id against 0. The only special id is `-1`, for "color RAM full".
+- The printf module is on by default. It's off with `JO_MINIMAL` or `JO_COMPILE_WITH_PRINTF_MODULE = 0`.
+
+**Not tested:** read in the code only.
+
+**Our own use:** circuit-breaker creates 4 palettes (`main.c` ×3, `floor_fade_vdp2.c`) and uses `jo_printf`, so the change wouldn't help it today. The need comes from the channel.
+
+**Post order:** last of the three.
+
+**Waiting on the user's go-ahead to post.**
+
+> **The first 256-color palette stays reserved when the printf module is off: could it be the program's?**
+>
+> Hello, a question about the color RAM.
+>
+> `jo_vdp2_malloc` always skips the first 256 colors ([`vdp2_malloc.c:62`](https://github.com/johannes-fetz/joengine/blob/069b9a4440b93793bb6d858b77efdfa6591c43ca/jo_engine/vdp2_malloc.c#L62)). So `jo_create_palette()` gives at most 7 palettes of 256 colors (`JO_PALETTE_MAX` is 8, [`sega_saturn.h:161`](https://github.com/johannes-fetz/joengine/blob/069b9a4440b93793bb6d858b77efdfa6591c43ca/jo_engine/jo/sega_saturn.h#L161)).
+>
+> As far as we can see, that block only holds `jo_printf()`'s colors: `jo_set_printf_palette_color()` writes them there ([`palette.h:184`](https://github.com/johannes-fetz/joengine/blob/069b9a4440b93793bb6d858b77efdfa6591c43ca/jo_engine/jo/palette.h#L184)). With `JO_COMPILE_WITH_PRINTF_MODULE = 0` (or `JO_MINIMAL`), we found nothing else in `jo_engine/` that reads or writes it. Glows, tile maps and `jo_palette_load()` all go through the allocator. The one place the block still shows: in the 640/704 modes, the sprites' color RAM offset is palette 0 until `jo_core_set_screen_palette()` is called ([`vdp2.c:1382`](https://github.com/johannes-fetz/joengine/blob/069b9a4440b93793bb6d858b77efdfa6591c43ca/jo_engine/vdp2.c#L1382)).
+>
+> Developers on SegaXtreme's #saturn-dev who use many 256-color palettes have asked about the missing eighth ([2025-07-24](https://discord.com/channels/531844227655532554/540356852773552135/1397830242701279302), [2025-07-23](https://discord.com/channels/531844227655532554/540356852773552135/1397621717664399453), [2024-10-29](https://discord.com/channels/531844227655532554/540356852773552135/1300907257512329216)). (Your answer on #60 covers the +1 of the indexes and index 255. This is only about the block.)
+>
+> **The question.** When the printf module is compiled out, could the allocator start at block 0, so palette ids run from 0 to 7? Nothing in jo seems to use id 0 to mean "no palette": `-1` is the "color RAM full" value. With printf on, nothing would change.
+>
+> If you think it fits, we'd be glad to write it as a PR and test it with the 8-bit TGA, tile map and sprite pack demos.
+>
+> Thanks for jo!
+>
+> 🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+## U-13: new issue (draft, not posted)
+
+**Drafted 2026-12-09** from `docs/SATURN_DEV_FINDINGS.md` O-1. It's a bug with a small fix.
+
+**Checked first:**
+- `master` is still `069b9a4`.
+- GitHub search for "filename", "file name", "uppercase" and "lowercase" found only #33, #35 and #3, none of them related.
+
+**Tested.** I built an ISO with jo's own mkisofs (`Compiler/WINDOWS/Other Utilities/mkisofs.exe`, version 2.01) and the makefile's `-full-iso9660-filenames`. Its root directory then held:
+
+| File in `cd/` | Name on the disc |
+|---|---|
+| `level.bin` | `LEVEL.BIN;1` |
+| `MixedCase.Txt` | `MIXEDCASE.TXT;1` |
+| `AVERYVERYVERYLONGNAME.BIN` | `AVERYVERYVERYLONGNAME.BIN;1` |
+| `noext` | `NOEXT.;1` |
+
+The lookup was read in the code, not run: both paths (`__jo_fs_get_file_id()` and `jo_fs_find_in_directory()`) and `jo_fs_cd()` go through `jo_fs_name_is()`.
+
+**Waiting on the user's go-ahead to post.**
+
+> **File names: a name in lower case, or longer than 12 characters, is never found on the disc**
+>
+> Hello! A small one about file names, with a test.
+>
+> **What happens.** jo's makefile builds the ISO with `mkisofs -full-iso9660-filenames` ([`jo_engine_makefile:529`](https://github.com/johannes-fetz/joengine/blob/069b9a4440b93793bb6d858b77efdfa6591c43ca/Compiler/COMMON/jo_engine_makefile#L529)). The bundled mkisofs (2.01) writes every name in upper case and keeps names up to 31 characters. I built an ISO from a `cd/` holding `level.bin`, `MixedCase.Txt` and `AVERYVERYVERYLONGNAME.BIN`. Its root directory has `LEVEL.BIN;1`, `MIXEDCASE.TXT;1` and `AVERYVERYVERYLONGNAME.BIN;1`.
+>
+> jo then:
+> - keeps 12 characters of each name in its directory table (`JO_FS_FILENAME_LENGTH`, [`fs.c:202`](https://github.com/johannes-fetz/joengine/blob/069b9a4440b93793bb6d858b77efdfa6591c43ca/jo_engine/fs.c#L202), filled by `jo_fs_read_record()`, [`fs.c:768`](https://github.com/johannes-fetz/joengine/blob/069b9a4440b93793bb6d858b77efdfa6591c43ca/jo_engine/fs.c#L768)), so the long name becomes `AVERYVERYVER`;
+> - compares names exactly, case included (`jo_fs_name_is()`, [`fs.c:829`](https://github.com/johannes-fetz/joengine/blob/069b9a4440b93793bb6d858b77efdfa6591c43ca/jo_engine/fs.c#L829)). It does so in `__jo_fs_get_file_id()` ([`fs.c:965`](https://github.com/johannes-fetz/joengine/blob/069b9a4440b93793bb6d858b77efdfa6591c43ca/jo_engine/fs.c#L965)), in `jo_fs_find_in_directory()` ([`fs.c:891`](https://github.com/johannes-fetz/joengine/blob/069b9a4440b93793bb6d858b77efdfa6591c43ca/jo_engine/fs.c#L891)), and so in `jo_fs_cd()` too.
+>
+> So `jo_fs_read_file("level.bin")` and `jo_fs_read_file("AVERYVERYVERYLONGNAME.BIN")` both end in "File not found", although both files are on the disc. `"LEVEL.BIN"` works. Nothing warns at build time. People on SegaXtreme's #saturn-dev have hit both: long names ([2024-12-02](https://discord.com/channels/531844227655532554/540356852773552135/1313156074374823977)) and lower case ([2024-11-27](https://discord.com/channels/531844227655532554/540356852773552135/1311274766786891796), [2021-09-05](https://discord.com/channels/531844227655532554/540356852773552135/884125253012430869)).
+>
+> **What we'd suggest** (either or both, as you prefer):
+> 1. **Compare ignoring case** in `jo_fs_name_is()`, on both sides, so a disc made by another tool with lower-case names keeps working. `model.c` already compares texture names this way (`jo_3d_model_same_name()`, [`model.c:214`](https://github.com/johannes-fetz/joengine/blob/069b9a4440b93793bb6d858b77efdfa6591c43ca/jo_engine/model.c#L214)). The cost is a few instructions per character, over at most `JO_FS_MAX_FILES` names.
+> 2. **Catch long names in the build.** Either stop the build when a file or folder under `cd/` has a name longer than 12 characters, naming it. Or, to keep long names working, make `JO_FS_FILENAME_LENGTH` 31: that costs 19 bytes × `JO_FS_MAX_FILES` (about 4.8 KB at the default 256, [`conf.h:163`](https://github.com/johannes-fetz/joengine/blob/069b9a4440b93793bb6d858b77efdfa6591c43ca/jo_engine/jo/conf.h#L163)).
+>
+> We'd be glad to send a PR for 1, and for 2 in whichever form you'd choose.
+>
+> Thanks for jo!
+>
+> 🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
 ## U-12: new issue (draft, not posted)
 
 **Drafted 2026-11-29.** A gap, not a bug: a public way to know a frame's picture is on the screen.

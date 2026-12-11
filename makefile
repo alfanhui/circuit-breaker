@@ -17,11 +17,24 @@ CCFLAGS += -DBOOT_LOGO=$(BOOT_LOGO)
 ZHOU_CEL = 0
 JO_COMPILE_WITH_3D_CEL_SHADING_MODULE = $(if $(filter 0,$(ZHOU_CEL)),0,1)
 CCFLAGS += -DZHOU_CEL=$(ZHOU_CEL)
+# York's smooth fog (jo 2026.8's 3D fog: docs/BACKLOG.md, "A smooth fog in place of the stepped haze",
+# a trial, 2026-12-10): each corner faded into the dusk's haze by its depth, the lamps' light kept under
+# it (york_draw.c, york_draw_fog). 0: the stepped haze, a sector further off a step further into it
+# (dim_for). Its gouraud tables are VDP1's from boot (main.c), and the fog's faces are drawn by jo's C
+# loop, not its assembly one. Measured 2026-12-10 (film york_street): the bridge's cpu 79 % to 100 %,
+# the foot's 82 % to 103 % (29 fps), for a look close to the stepped haze's: left off
+YORK_FOG = 0
+JO_COMPILE_WITH_3D_FOG_MODULE = $(YORK_FOG)
+CCFLAGS += -DYORK_FOG=$(YORK_FOG)
 # Which of Zhou's animations Backup RAM plays: form (his kata, make_zhou.py's stances) or one made in
 # Blender (tools/zhou_mh/actions.py: raise, the example). docs/CHARACTERS.md, "Animating in Blender"
 ZHOU_ANIMATION = form
 CCFLAGS += -DZHOU_ANIMATION='"$(ZHOU_ANIMATION)"'
 JO_COMPILE_WITH_BACKUP_MODULE = 0
+# Sprites (textures and gouraud tables): jo's 255 a default. York's town took 199 with its
+# gouraud tables; its people's pictures (cd/YK_FOLK.BIN: 19 a look, 6 looks) need 114 more, its
+# block letters 42 (src/york_draw.c, add_glyphs). ~35 bytes of high RAM each
+JO_MAX_SPRITE = 384
 JO_COMPILE_WITH_TGA_MODULE = 1
 JO_COMPILE_WITH_AUDIO_MODULE = 1
 JO_COMPILE_WITH_3D_MODULE = 1
@@ -64,7 +77,23 @@ JO_NTSC = 1
 # step into the stack. What's taken off isn't lost: jo's heap gets the high RAM left free
 # 288 KB since 2026-11-30 (was 336): jo's model module (Backup RAM's kept state draws a model with
 # a skeleton, src/kept_draw.c) linked in ~33 KB of jo's code, and the program met the stack
-JO_GLOBAL_MEMORY_SIZE_FOR_MALLOC = 294912
+# 240 KB since 2026-12-08 (was 288): 5.5 KB was left before the stack, and York's prototype
+# (York's street, its walk and its first fight: src/game/york.c, fight.c, boxman.c, src/york_draw.c)
+# needed more. The user: "Go ahead with smaller pool". Code loaded from the disc instead is in
+# docs/BACKLOG.md (code overlays)
+# 200 KB since 2026-12-08 (was 240): 3.6 KB was left, and York's third pass (the street's
+# elevations, its roofs, windows, signs, light and landmarks) needed more
+# 192 KB since 2026-12-10 (was 200): 5.4 KB was left, and the far bank's road, its traffic and
+# the rain's clouds (src/game/york.c, src/york_draw.c) took ~9 KB
+# 16 KB since 2026-12-10 (was 192; the user: "Do what you can with shrinking memory pool"): 1 KB
+# was left. jo's work area follows the program (jo.linker, ALIGN 16 KB), and jo gives jo_malloc
+# the high RAM from the end of that area to the stack (core.c, jo_init_memory_zones): what the
+# array gives up comes back there, as one zone (~181 KB at 0x060CE690 on), so the heap in high
+# RAM is the same ~198 KB. The program can now grow ~180 KB, but each KB it grows is a KB less of
+# that zone: what doesn't fit there goes to Low Work RAM (slower, and SCU DMA can't reach it).
+# Watch York's readout, row 11: "hi" is the biggest block left in high RAM (and the town's block,
+# the first address there, must stay 06...)
+JO_GLOBAL_MEMORY_SIZE_FOR_MALLOC = 16384
 SRCS=main.c \
 	src/utils/3d.c \
 	src/utils/low_level_input.c \
@@ -122,6 +151,10 @@ SRCS=main.c \
 	src/game/warp.c \
 	src/game/landing.c \
 	src/game/kept.c \
+	src/game/york.c \
+	src/game/fight.c \
+	src/game/boxman.c \
+	src/game/figure.c \
 	src/game/screen_wall.c \
 	src/game/cd_room.c \
 	src/game/tube_light.c \
@@ -145,6 +178,7 @@ SRCS=main.c \
 	src/drone_draw.c \
 	src/warp_draw.c \
 	src/kept_draw.c \
+	src/york_draw.c \
 	src/cd_bit_draw.c \
 	src/tube_glow.c \
 	src/sound.c

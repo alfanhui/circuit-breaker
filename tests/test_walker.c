@@ -544,6 +544,27 @@ static int run_at_the_lip(walker *w, const walker_area *area, int frames)
 
 // At a full run, a lip with a clean landing below: you jump off it (up first), fly on at your
 // speed, land and run on. Not staggered: it's a clean drop
+// A pace set (York): all there is, no run the longer forward's held; back at 3/4 of it
+static void a_set_pace_never_runs(void)
+{
+	walker w;
+	world_point at = {0, 0};
+
+	walker_init(&w, at, 0);
+	CHECK_EQ(0, w.pace);
+	w.pace = 288;
+	run(&w, pad(0, 1, 0), 0, 120);
+	CHECK_EQ(288, w.forward);
+	w.pace = 576; // (L held)
+	run(&w, pad(0, 1, 0), 0, 60);
+	CHECK_EQ(576, w.forward);
+	w.pace = 288;
+	run(&w, pad(0, 1, 0), 0, 60);
+	CHECK_EQ(288, w.forward);
+	run(&w, pad(0, -1, 0), 0, 120);
+	CHECK_EQ(-216, w.forward);
+}
+
 static void a_full_run_jumps_a_lip(void)
 {
 	walker w;
@@ -972,6 +993,7 @@ void run_walker_tests(void)
 {
 	RUN(a_step_up_eases_the_eye);
 	RUN(running_builds_from_walking);
+	RUN(a_set_pace_never_runs);
 	RUN(a_full_run_jumps_a_lip);
 	RUN(a_full_run_stops_at_a_long_drop);
 	RUN(a_full_run_jumps_a_gap_in_reach);

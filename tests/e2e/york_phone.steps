@@ -1,0 +1,78 @@
+# York's phone box, its way out (game/york.h: york_at_phone; the user, 2026-12-10: "The telephone
+# booth needs to be usable. - this is how the player will exit the level when not wanting to
+# complete this section"): "Jump to" "York" (as york_street), the town coming in, the walk from as
+# soon as he's yours (YORK_HANDOVER_STEPS, before it's done): jogging up off the bridge onto its
+# foot, west across it (south of the box) to its west edge (x 520, the houses: there whatever the
+# jog's left him), back east at a walk to the box's middle, north into its door (its south side):
+# its prompt; A, and he's in it, the town unloading round it in reverse, then Backup RAM's kept
+# state. The turns are timed by the clock (0.66 s a quarter turn), the walk too (York's walk: 81
+# units a second, 190 back from the edge)
+wait_boot
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+# (the 12th: Backup RAM's kept state, Zhou's model read from the disc)
+press r
+wait 3.0
+press r
+wait 1.5
+press start
+wait 2.6
+wait 8.0
+keydown l
+hold up 9.7
+keyup l
+wait 0.3
+shot phone_00_foot
+hold left 0.66
+wait 0.2
+keydown l
+hold up 5.0
+keyup l
+wait 0.3
+shot phone_01_across
+hold right 0.66
+wait 0.2
+hold right 0.66
+wait 0.2
+hold up 2.35
+wait 0.2
+hold left 0.66
+wait 0.2
+hold up 1.2
+wait 0.3
+shot phone_02_door
+press a
+wait 0.8
+shot phone_03_in
+wait 1.2
+shot phone_04_unloading
+wait 1.2
+shot phone_05_unloading
+wait 1.2
+shot phone_06_going
+wait 1.5
+shot phone_07_gone
+wait 2.0
+shot phone_08_kept

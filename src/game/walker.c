@@ -124,6 +124,7 @@ void walker_init_at(walker *w, world_point at, int z, int yaw)
 	w->forward = 0;
 	w->side = 0;
 	w->stride = 0;
+	w->pace = 0;
 }
 
 // One frame of a speed towards the speed wanted: slowing down (towards 0) by WALKER_SLOW_DOWN,
@@ -887,7 +888,9 @@ void walker_update(walker *w, walker_controls controls, const walker_area *area)
 
 	// The speeds wanted, then a frame towards them. Walking and strafing at once keep both: a
 	// sidestep costs nothing going forwards (walker.h)
-	forward_wanted = controls.move > 0 ? WALKER_FORWARD_SPEED : controls.move < 0 ? -WALKER_BACK_SPEED : 0;
+	forward_wanted = controls.move > 0	 ? (w->pace > 0 ? w->pace : WALKER_FORWARD_SPEED)
+					 : controls.move < 0 ? -(w->pace > 0 ? w->pace * 3 / 4 : WALKER_BACK_SPEED)
+										 : 0;
 	side_wanted = controls.strafe * WALKER_STRAFE_SPEED;
 	if (w->stagger > 0)
 	{
@@ -898,7 +901,7 @@ void walker_update(walker *w, walker_controls controls, const walker_area *area)
 	}
 	// Running: holding forward, at walking speed already, you want more. Strafing and turning
 	// keep it (you line up on the way); staggering doesn't (the creep's clamp above)
-	if (controls.move > 0 && w->stagger == 0 && w->forward >= WALKER_FORWARD_SPEED)
+	if (controls.move > 0 && w->stagger == 0 && w->pace == 0 && w->forward >= WALKER_FORWARD_SPEED)
 		forward_wanted = WALKER_RUN_SPEED;
 	// In the air there's nothing to push off: the speeds stay as you left the roof
 	if (!w->falling)

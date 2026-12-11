@@ -1,0 +1,72 @@
+# The far bank's traffic and the rain's clouds (game/york.h: york_traffic; york_draw.c's clouds on
+# VDP2's NBG3): "Jump to" "York" (as york_street), the town coming in; the sky over the bridge's foot
+# (its clouds lit from under, closing up into grey at the horizon), then looking up into them;
+# turned about, the bridge's east end and the road across it, the cars going by both ways; walked
+# to the end (as far as you go), along the road each way. The turns are timed by the clock (0.66 s
+# a quarter turn)
+wait_boot
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+# (the 12th: Backup RAM's kept state, Zhou's model read from the disc)
+press r
+wait 3.0
+press r
+wait 1.5
+press start
+wait 2.6
+wait 11.0
+shot traffic_00_sky_foot
+keydown r
+hold up 0.8
+shot traffic_01_sky_up
+hold down 0.8
+keyup r
+wait 0.3
+hold right 1.32
+wait 0.5
+shot traffic_02_far_bank
+hold up 2.0
+wait 0.3
+shot traffic_03_road
+wait 1.0
+shot traffic_04_road
+wait 1.0
+shot traffic_05_road
+wait 1.0
+shot traffic_06_road
+wait 1.5
+shot traffic_07_road
+hold left 0.66
+wait 0.3
+shot traffic_08_east
+wait 2.0
+shot traffic_09_east
+hold right 1.32
+wait 0.3
+shot traffic_10_west
+wait 2.0
+shot traffic_11_west
+wait 2.0
+shot traffic_12_west

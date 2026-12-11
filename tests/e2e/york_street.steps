@@ -1,0 +1,85 @@
+# Micklegate's first straight and its square (game/york.h): "Jump to" "York" (R round the
+# places: York is the 13th), the title card (YORK, where it lies on the disc), the town coming
+# in under the dusk; then up the bridge's foot and the first straight, jogging (L held), its end a
+# house front, into the square; right along the jog, and left up the steps onto the
+# second straight's raised pavement (the climb: a foot on each tread, the camera behind him, looking
+# up them), and up it.
+# No fight on the way (Shaz, on the staith, is first). The turns are timed by the clock: roughly
+# 90 degrees each (0.66 s: 0.85 was ~115)
+wait_boot
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+# (the 12th: Backup RAM's kept state, Zhou's model read from the disc)
+press r
+wait 3.0
+press r
+wait 1.5
+press start
+wait 2.6
+shot street_00_title
+wait 3.0
+shot street_01_loading
+wait 8.4
+shot street_02_bridge
+keydown l
+hold up 6.0
+shot street_03_foot
+hold up 6.0
+shot street_04_straight
+hold up 6.0
+shot street_05_straight_end
+hold up 4.6
+keyup l
+wait 0.3
+shot street_06_square
+# A quarter turn right (east), along the jog to below the raised pavement's steps
+hold right 0.66
+keydown l
+hold up 4.2
+keyup l
+wait 0.3
+shot street_07_jog
+# A quarter turn left (north): walking onto the steps, the climb has him; up them, jogging
+hold left 0.66
+hold up 1.6
+shot street_08_steps_on
+keydown l
+hold up 0.6
+shot street_09_steps_up
+hold up 1.2
+keyup l
+wait 0.3
+shot street_10_raised
+keydown l
+hold up 4.0
+keyup l
+shot street_11_up_it
+# R held: stood, looking right from his eyes, across the street over the railings (a head turns
+# 85 degrees at most: left's the houses, a step away)
+keydown r
+hold right 1.4
+wait 0.2
+shot street_12_looking_across
+keyup r

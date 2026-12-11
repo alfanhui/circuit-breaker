@@ -1,0 +1,38 @@
+# The York readout once the town is in: VDP1 texture memory free (row 10), for sizing the people's textures
+wait_boot
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+# (the 12th: Backup RAM's kept state, Zhou's model read from the disc)
+press r
+wait 3.0
+press r
+wait 1.5
+press start
+wait 2.6
+shot vram_00_title
+wait 3.0
+shot vram_01_loading
+wait 8.4
+shot vram_02_bridge

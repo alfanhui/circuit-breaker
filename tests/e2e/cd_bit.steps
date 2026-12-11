@@ -12,7 +12,7 @@ press start
 wait 0.3
 press l
 press r
-press l 8
+press l 7
 press r 10
 wait 0.3
 press start

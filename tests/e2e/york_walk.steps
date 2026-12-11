@@ -1,0 +1,142 @@
+# York (game/york.h, src/york_draw.c): "Jump to" "York" from the pause menu (R
+# goes round the places: York is the 13th), then the title card, the town coming in round Jamie
+# on Ouse Bridge (outlines, flat, textured, the rain last), the walk up onto the bridge's foot (L
+# held: a jog), a look round (R held, the d-pad), west to its houses, and down the steps to Queen's
+# Staith (the climb: a foot on each tread, the camera behind him, looking down them), stopping on
+# them and turning about twice (the camera round him by the steps' open side); Shaz waits on the
+# staith: the first fight
+wait_boot
+press start
+wait 0.6
+press r
+wait 2.0
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+press r
+wait 0.8
+# (the 12th: Backup RAM's kept state, Zhou's model read from the disc)
+press r
+wait 3.0
+press r
+wait 1.5
+press start
+wait 0.4
+shot york_00_black
+wait 1.0
+shot york_01_typing
+wait 1.0
+shot york_02_title
+wait 2.3
+shot york_03_outlines
+wait 1.4
+shot york_04_flat
+wait 2.0
+shot york_05_textures
+# (the town's coming-in drawn out to ~10 s: he's yours ~12 s after the menu's gone)
+wait 4.0
+shot york_06_yours
+# Up off the bridge onto its foot, jogging (L held), from as soon as he's yours (YORK_HANDOVER_STEPS:
+# the far end still coming in, the rain arriving on the way). Facing north: no turn yet
+keydown l
+keydown up
+wait 2.9
+shot york_07_rain
+wait 1.5
+keyup up
+keyup l
+wait 0.4
+shot york_08_foot
+# R held: stood, looking round from his eyes (he's not drawn), left then up
+keydown r
+hold left 0.7
+wait 0.2
+shot york_09_look_left
+hold up 0.5
+wait 0.2
+shot york_10_look_up
+keyup r
+wait 0.6
+# Half round to the left (south: back down the bridge's foot to the bridge, its sides down to the
+# river and the quay's walls under the foot's floor, not through it), and back a quarter: west, at
+# its west houses. Jogging till they stop him: lined up with the staith's steps, whatever the
+# distance. Turned 0.58 s left in all, less than the others' quarter (at 0.66 he went ~10 degrees
+# south of west, and crossing their head the steps took him)
+hold left 1.3
+wait 0.3
+shot york_10b_bridge
+hold right 0.72
+keydown l
+hold up 5.0
+keyup l
+wait 0.3
+shot york_11_west
+# A quarter turn left again (south), and walking: onto the steps' head, the climb has him
+hold left 0.66
+hold up 1.4
+shot york_12_steps_on
+hold up 0.9
+shot york_13_steps_down
+# Let go: he finishes the stair and stands, a foot on each of two treads
+wait 1.0
+shot york_14_stood
+# Down pressed: he turns about where he stands (the camera round him, behind him again); again:
+# down the steps' way
+press down
+wait 0.3
+shot york_14b_turning
+wait 0.3
+shot york_15_turned
+press down
+wait 0.6
+# On down, jogging (a stair quicker), off its foot onto the staith; Shaz's fight starts there (its
+# ready, 1.5 s, takes no pad)
+keydown l
+hold up 2.0
+keyup l
+shot york_16_staith
+wait 0.6
+shot york_17_fight_ready
+wait 1.6
+shot york_18_fight
+# A jab, a hook, a kick; then in close (they're 80 apart, a grab reaches 50: nearer than 34 they
+# can't be) and a grab, twice (where he gets to's timed by the walk before: the first can miss; if
+# it held, the second's in the lead-in, which counts no press): the lock named (a second), then GO
+press a
+wait 0.3
+press b
+wait 0.5
+shot york_19_strikes
+hold right 1.5
+press x
+wait 0.25
+press x
+wait 0.3
+shot york_20_lock_named
+wait 0.5
+shot york_21_lock_go
+press a
+wait 0.2
+press b
+press c
+wait 0.3
+shot york_22_lock_race
+wait 4.0
+shot york_23_after
+wait 5.0
+shot york_24_later

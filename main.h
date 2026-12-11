@@ -46,6 +46,7 @@ void draw_cycle(world_point position, int heading, jo_color colour, bool running
 void draw_hud(void);
 void draw_3d(void);
 jo_palette *my_tga_palette_handling(void);
+jo_palette *scene_palette(void); // the kept state's pool's and York's clouds' (main.c)
 void init_3d_planes(void);
 void load_textures(void);
 void jo_main(void);

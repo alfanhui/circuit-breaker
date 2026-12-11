@@ -36,6 +36,7 @@
 #include "src/drone_draw.h"
 #include "src/warp_draw.h"
 #include "src/kept_draw.h" // the data bus's ride
+#include "src/york_draw.h" // York
 #include "src/cd_bit_draw.h"
 #include "src/slave_draw.h"
 #include "src/game/intro_flight.h"
@@ -245,11 +246,111 @@ void initCamera(jo_camera *curCam)
 #define DEBUG_LINES 12
 #define DEBUG_BLANK "                                        " // a whole row: 40 characters
 
+// VDP1's own figures (game/vdp1_gauge.h): frames it didn't finish this last second, % of frames
+// it was still drawing when the CPU was done (high with a low cpu: VDP1 limits the frame rate), how
+// many commands its list had, and the chip's version (over/all: this second's, then every one since
+// boot). Row 6, the city's readout and the town's
+static void debug_vdp1_row(void)
+{
+	jo_printf(0, 6, "vdp1 over %d/%d busy %d%% cmd %d v%d     ", perf_vdp1.over, perf_vdp1.unfinished_total,
+			  perf_vdp1.busy_percent, perf_vdp1.commands, perf_vdp1_version);
+}
+
+/*
+ * In York (game/york.h) the readout's its own: the city's arena, bot, boost, its
+ * parts' costs, its watchdogs and its memory mean nothing there (the user, 2026-12-09: "Update the
+ * debug information to be relevant to that area. York has debug lines for bot from arena"). Rows
+ * 0, 6 (VDP1) and 8 (the CPUs' waits) as the city's; then
+ *     poly 1063/737 vert 3224 tn61 ts5     polygons and vertices; the town drawn and its step,
+ *                                          each its worst frame in the last second (utils/perf.h)
+ *     at 324 300 -110 N sec 1              Jamie's feet (whole units), the way he faces, the
+ *                                          town's sector he's in (york_sector_of)
+ *     WALK spd 346 SLOW                    the camera: WALK, LOOK (R held), STEPS (the flight, his
+ *                                          half-tread: 2 a tread), FIGHT; walking, his speed (x256
+ *                                          a step)
+ *     fight 1 of 5 lost 0                  the next fight, fights lost. In one: its phase, each
+ *     ON J 90/90 C 85/72 rnd 1 t 97        side's grit and wind (J Jamie, C the CPU), the round
+ *     gap 5 ARM by J left 240 lead 0       and its clock (s); how far apart; a lock's grab, its
+ *                                          holder, its steps left and its lead-in's (FIGHT_STEPS 60)
+ *     town 24 meshes 1700 faces S60%       what it listed to draw: groups, faces, the slave's share
+ *     ls9 hd31 mt88 pp2 rn9                its parts, each its worst frame in the last second as
+ *                                          tn: the listing, the slave handed its share (from the
+ *                                          frame's start), the master's own share, who of the
+ *                                          people's drawn and how (the slave poses and draws them
+ *                                          before its share), the litter and rain (utils/perf.h)
+ *                                          (row 9)
+ *     spr129 76%                           the sprites (row 10)
+ *     mem49% 60df8cc 64K 222fcc 522K hi60K the heap, the town's drawing memory (york_draw.c):
+ *                                          its bookkeeping, and its faces, each where and its size;
+ *                                          the biggest block left in high RAM (makefile's
+ *                                          JO_GLOBAL_MEMORY_SIZE_FOR_MALLOC: the program grows into it)
+ */
+static void debug_town(const york_debug *t)
+{
+	static const char compass[4] = {'N', 'E', 'S', 'W'};
+	static const char *const phases[7] = {"READY", "ON", "LOCK", "PAYOFF", "KO", "ROUND", "OVER"};
+	static const char *const grabs[3] = {"ARM", "SCRUFF", "HEADLOCK"};
+	const fight *f = t->f;
+	const char *slow = debug_slow_motion ? " SLOW" : "";
+	int meshes, faces, slave, bytes, faces_bytes;
+	unsigned int at, faces_at;
+
+	jo_printf(0, 1, "poly %d/%d vert %d tn%d ts%d     ", jo_3d_get_polygon_count(), perf_displayed_polygons,
+			  jo_3d_get_vertices_count(), perf_part_peak[PERF_TOWN], perf_part_peak[PERF_TOWN_STEP]);
+	jo_printf(0, 2, "at %d %d %d %c sec %d      ", t->x, t->y, t->z, compass[((t->yaw + 0x2000) >> 14) & 3],
+			  york_sector_of(t->y));
+	if (t->camera == 'C')
+		jo_printf(0, 3, "STEPS flight %d half %d%s          ", t->flight, t->half, slow);
+	else if (t->camera == 'F' || t->camera == '-')
+		jo_printf(0, 3, "%s%s                    ", t->camera == 'F' ? "FIGHT" : "-", slow); // (his walk's speed's not his now)
+	else
+		jo_printf(0, 3, "%s spd %d%s          ", t->camera == 'L' ? "LOOK" : "WALK", t->speed, slow);
+	if (f == JO_NULL)
+	{
+		if (t->next < YORK_STOPS)
+			jo_printf(0, 4, "fight %d of %d lost %d            ", t->next + 1, YORK_STOPS, t->lost);
+		else
+			jo_printf(0, 4, "all %d fights won lost %d         ", YORK_STOPS, t->lost);
+		jo_printf(0, 5, DEBUG_BLANK);
+	}
+	else
+	{
+		const int lock = f->phase == FIGHT_LOCK_RACE || f->phase == FIGHT_LOCK_PAYOFF;
+		const int grab = f->lock.move - FIGHT_ARM_HOOK;
+
+		jo_printf(0, 4, "%s J %d/%d C %d/%d rnd %d t %d     ", f->phase < 7 ? phases[f->phase] : "?",
+				  f->side[0].grit / FIGHT_UNIT, f->side[0].wind / FIGHT_UNIT, f->side[1].grit / FIGHT_UNIT,
+				  f->side[1].wind / FIGHT_UNIT, f->round, f->clock / FIGHT_STEPS);
+		if (lock)
+			jo_printf(0, 5, "gap %d %s by %c left %d lead %d        ", (f->side[1].x - f->side[0].x) / FIGHT_SUB,
+					  grab >= 0 && grab < 3 ? grabs[grab] : "?", f->lock.holder ? 'C' : 'J', f->lock.left, f->lock.lead);
+		else
+			jo_printf(0, 5, "gap %d                                 ", (f->side[1].x - f->side[0].x) / FIGHT_SUB);
+	}
+	debug_vdp1_row();
+	york_draw_counts(&meshes, &faces, &slave);
+	jo_printf(0, 7, "town %d meshes %d faces S%d%%        ", meshes, faces, faces > 0 ? slave * 100 / faces : 0);
+	jo_printf(0, 8, "mwait %d sidle %d              ", jo_core_master_wait_time(), jo_core_slave_idle_time());
+	jo_printf(0, 9, "ls%d hd%d mt%d pp%d rn%d          ", perf_part_peak[PERF_TOWN_LIST],
+			  perf_part_peak[PERF_TOWN_HANDED], perf_part_peak[PERF_TOWN_OWN], perf_part_peak[PERF_TOWN_PEOPLE],
+			  perf_part_peak[PERF_TOWN_RAIN]);
+	// (VDP1's texture memory: its sprites, % used, bytes free; free before the town took any, KB)
+	jo_printf(0, 10, "spr%d %d%% %dB b%dK         ", jo_sprite_count(), jo_sprite_usage_percent(),
+			  (int)jo_sprite_free_memory(), (int)(york_draw_vram_before() >> 10));
+	york_draw_memory(&at, &bytes, &faces_at, &faces_bytes);
+	// (hi: the biggest block left in high RAM, makefile JO_GLOBAL_MEMORY_SIZE_FOR_MALLOC)
+	jo_printf(0, 11, "mem%d%% %x %dK %x %dK hi%dK   ", jo_memory_usage_percent(), at, bytes >> 10, faces_at,
+			  faces_bytes >> 10, jo_malloc_largest_free_block(JO_MALLOC_HIGH_WORK_RAM) >> 10);
+}
+
 void debug_3d(bool show)
 {
 	static const char compass[4] = {'N', 'E', 'S', 'W'};
 	static int frames_until_refresh = 0;
 	static bool shown = false;
+	static bool town_shown = false; // the town's readout's up (debug_town), not the city's
+	york_debug town;
+	bool in_town;
 
 	if (!show)
 	{
@@ -257,6 +358,7 @@ void debug_3d(bool show)
 			for (int row = 0; row < DEBUG_LINES; ++row)
 				jo_printf(0, row, DEBUG_BLANK);
 		shown = false;
+		town_shown = false;
 		frames_until_refresh = 0; // straight back when it's shown again
 		return;
 	}
@@ -265,9 +367,20 @@ void debug_3d(bool show)
 		return;
 	frames_until_refresh = DEBUG_TEXT_INTERVAL;
 
+	// Into the town or out of it: the other one's rows cleared (they're laid out otherwise)
+	in_town = foot_york_debug(&town);
+	if (in_town != town_shown)
+		for (int row = 0; row < DEBUG_LINES; ++row)
+			jo_printf(0, row, DEBUG_BLANK);
+	town_shown = in_town;
 	// Each line ends in spaces, to cover the end of a longer one printed there before
 	jo_printf(0, 0, "fps %d cpu %d%% pk %d%% late %d     ", perf_fps, perf_cpu_average, perf_cpu_peak,
 			  perf_late_frames);
+	if (in_town)
+	{
+		debug_town(&town);
+		return;
+	}
 	// bots / trl: the worst frame's time for the bots' thinking and riding, and for building the
 	// trails' meshes, as % of a frame (utils/perf.h): what the cpu figure is spent on
 	jo_printf(0, 1, "poly %d/%d vert %d bots %d%% trl %d%%     ", jo_3d_get_polygon_count(), perf_displayed_polygons,
@@ -348,12 +461,7 @@ void debug_3d(bool show)
 		else
 			jo_printf(22, 7, "             ");
 	}
-	// VDP1's own figures (game/vdp1_gauge.h): frames it didn't finish this last second, % of frames
-	// it was still drawing when the CPU was done (high with a low cpu: VDP1 limits the frame
-	// rate), how many commands its list had, and the chip's version
-	// (over/all: this second's, then every one since boot)
-	jo_printf(0, 6, "vdp1 over %d/%d busy %d%% cmd %d v%d     ", perf_vdp1.over, perf_vdp1.unfinished_total,
-			  perf_vdp1.busy_percent, perf_vdp1.commands, perf_vdp1_version);
+	debug_vdp1_row();
 }
 
 
@@ -563,6 +671,19 @@ jo_palette *my_tga_palette_handling(void); // (below)
 static jo_palette pool_pal;
 static jo_palette *palette_to_load = JO_NULL;
 
+/*
+ * The palette the kept state's pool and York's clouds share (york_draw.c): they're never on the
+ * screen together, and each writes its colours in as it's shown (jo has 7: the floor, the sky,
+ * the fog, the terminal, the tubes', and one each made going from York into the kept state by the
+ * phone box was one too many). Made once
+ */
+jo_palette *scene_palette(void)
+{
+	if (pool_pal.data == JO_NULL)
+		jo_create_palette(&pool_pal);
+	return &pool_pal;
+}
+
 static jo_palette *load_palette_handling(void)
 {
 	return palette_to_load;
@@ -640,9 +761,7 @@ static bool draw_kept(void)
 	}
 	if (!showing)
 	{
-		if (pool_pal.data == JO_NULL)
-			jo_create_palette(&pool_pal);
-		load_floor_plane("POOL.TGA", &pool_pal, true);
+		load_floor_plane("POOL.TGA", scene_palette(), true);
 		view_set_kept_floor(true, k->floor_z);
 		// His shadows (kept_draw.c): VDP1's pixels of JO_VDP2_SHADOW_COLOR halve the floor under them
 		jo_vdp2_enable_shadow(JO_RBG0_SCREEN);
@@ -660,6 +779,90 @@ static bool draw_kept(void)
 	// The pause menu: "Jump to" is the only way out of here for now (it was drawn only on the
 	// world's path, which this one skips: paused, there was nothing on the screen. kept_round.steps)
 	draw_pause_menu(debug_camera && pause_menu_up);
+	return true;
+}
+
+/*
+ * York (input.c, foot_york; york_draw.h): York at dusk, all of it VDP1's, on the
+ * back screen's sky (a colour a line, its horizon where a level look ahead is on the screen). The
+ * floor's grid and the city's sky (VDP2's RBG0) off while you're there, as the terminal turns them
+ * off, and on again after, with the back colour; only the text layer on (the fighters' names, the
+ * readout, the pause menu) and the rain's clouds (NBG3, once they're loaded: york_draw.c). Returns
+ * false (drawing nothing) anywhere else
+ */
+static bool draw_york(void)
+{
+	static bool showing = false, flashing = false;
+	static int york_screens = 0;
+	const york_scene *t = foot_york();
+
+	/*
+	 * The lightning (york.h, york_storm): every screen's colours brighter by its light, blue-white,
+	 * through VDP2's colour offset (nothing more drawn: as the loop's break flashes), for the few
+	 * steps it flickers; off once after
+	 */
+	if (t != JO_NULL && t->flash > 0)
+	{
+		jo_set_screen_color_filter_a(JO_ALL_SCROLL_SCREEN, (short)(t->flash * 3 / 4), (short)(t->flash * 13 / 16),
+									 (short)t->flash);
+		flashing = true;
+	}
+	else if (flashing)
+	{
+		jo_disable_screen_color_filter(JO_ALL_SCROLL_SCREEN);
+		flashing = false;
+	}
+	if (t == JO_NULL)
+	{
+		york_draw_fog(false); // (makefile: YORK_FOG)
+		if (showing)
+		{
+			jo_clear_screen();
+			york_draw_clouds_off();
+			jo_set_displayed_screens(GAME_SCREENS);
+			jo_set_default_background_color(GLITCH_CHECK ? JO_COLOR_RGB(255, 0, 255) : JO_COLOR_Black);
+			showing = false;
+		}
+		return false;
+	}
+	{
+		// (a glitch-check build keeps its magenta, no clouds over it: a hole's easy to see)
+		const int screens = TERMINAL_SCREENS | (GLITCH_CHECK ? 0 : york_draw_clouds_screen());
+
+		if (!showing)
+			jo_clear_screen();
+		if (!showing || screens != york_screens)
+			jo_set_displayed_screens(screens);
+		york_screens = screens;
+		showing = true;
+	}
+	if (!GLITCH_CHECK) // (a glitch-check build keeps its magenta: a hole's easy to see)
+	{
+		int x, horizon;
+
+		if (!view_aim_on_screen(view_look_yaw(), 0, &x, &horizon))
+			horizon = view_look_pitch() > 0 ? -JO_TV_HEIGHT : JO_TV_HEIGHT; // (looking well down: above)
+		york_draw_sky(t, horizon);
+	}
+	jo_3d_camera_look_at(&cam);
+	view_push_world_matrix();
+	{
+		const int town_frc = jo_time_get_frc(); // the debug line's "tn" (utils/perf.h)
+		frustum view; // (what's off the screen isn't drawn; all of it with the debug camera)
+		const bool cut = view_frustum(debug_camera, &view);
+
+		// The slave CPU draws part of the town meanwhile (york_draw.c), from the world's matrix (and
+		// the fog, makefile's YORK_FOG: it takes it as it begins)
+		york_draw_fog(true);
+		slave_draw_begin();
+		york_draw(t, cut ? &view : JO_NULL);
+		slave_draw_end();
+		perf_part_add(PERF_TOWN, town_frc);
+	}
+	jo_3d_pop_matrix();
+	york_draw_hud(t); // (the title card, a fight's HUD: on the screen, in front of it all)
+	debug_3d(settings_on(&game_settings, SETTING_DEBUG_TEXT));
+	draw_pause_menu(debug_camera && pause_menu_up); // ("Jump to": the way out, for now)
 	return true;
 }
 
@@ -1060,6 +1263,12 @@ void draw_3d(void)
 	}
 	// In Backup RAM's kept state: only it (the city's unloaded)
 	if (draw_kept())
+	{
+		perf_frame_end();
+		return;
+	}
+	// In York: only it (the city's unloaded there too)
+	if (draw_york())
 	{
 		perf_frame_end();
 		return;
@@ -1792,6 +2001,25 @@ static void logo_draw(void)
 }
 #endif
 
+/*
+ * jo_printf's text ring (jo's vdp2.c: 2048 cells, 8 KB, taken from the heap by the first text
+ * printed in a frame and kept for good), put in Low Work RAM on the first frame, before anything
+ * prints (jo copies it to VRAM with the CPU, not DMA, which can't reach that RAM). Left to itself
+ * it fell in High Work RAM's big free zone just past the arena's trail meshes (taken at boot,
+ * game_start): once they're given back (the breach) it split that zone, and York's 89 KB block
+ * (york_draw.c) no longer fit there, so it was taken from Low Work RAM and the town drew slower.
+ * It had fitted in the gap between .bss and jo's work area till the program grew (2026-12-11)
+ */
+static int text_ring_callback = -1;
+
+static void text_ring_place(void)
+{
+	jo_malloc_set_slow_memory_first(true);
+	jo_print(0, 0, ""); // (nothing printed: the ring's taken)
+	jo_malloc_set_slow_memory_first(false);
+	jo_core_remove_callback(text_ring_callback);
+}
+
 void jo_main(void)
 {
 	// The back colour: black, or magenta in a glitch-check build (features.h GLITCH_CHECK), where a
@@ -1807,9 +2035,14 @@ void jo_main(void)
 #else
 	jo_add_memory_zone((unsigned char *)0x00200000, 0x100000);
 #endif
+	text_ring_callback = jo_core_add_callback(text_ring_place); // (the first callback: before any text)
 	// VDP1's pixels by part on the debug line (utils/perf.h): only a profiler build counts them
 	jo_profile_count_pixels(true);
 	jo_set_tga_palette_handling(my_tga_palette_handling);
+	// York's fog's gouraud tables (makefile YORK_FOG: nothing without it), taken in VDP1's VRAM first,
+	// for good (york_draw.h)
+	york_draw_fog(true);
+	york_draw_fog(false);
 #if BOOT_LOGO
 	if (!BOOT_ON_FOOT && !BENCH && jo_video_open_file("JOLOGO_A.CPK") && jo_video_play(logo_stopped))
 		logo_callback = jo_core_add_callback(logo_draw);

@@ -48,6 +48,25 @@ void slave_draw_job(slave_draw_job_fn job);
 
 // From inside a job: draw the mesh on the CPU running the job
 void slave_draw_mesh_here(const jo_3d_mesh *mesh);
+// From inside a job: some ranges of a mesh's polygons, turning only its corners from first_point to
+// end_point (not including it): those the ranges use (jo's __jo_3d_draw_ranges_from)
+void slave_draw_ranges_here(const jo_3d_mesh *mesh, int first_point, int end_point, const jo_3d_polygon_range *ranges,
+							int count);
+/*
+ * A job for the slave ahead of the pass's other jobs (after slave_draw_begin, before
+ * slave_draw_job): what needs nothing the master works out this frame (the people posed and drawn,
+ * the rain), done while the master lists the rest. It draws with the "here" calls, from the matrix
+ * slave_draw_begin gave the slave. The pass's jobs run after it, and slave_draw_end waits for it
+ * too. What it writes is the slave's: the master doesn't read it (its cache could hold the last
+ * frame's). One a pass. Without a pass (or the dual CPU module) it runs at once on the master
+ */
+void slave_draw_early(slave_draw_job_fn job);
+// Whether the slave's done every job handed it this pass (true without a pass): the master's
+// finished its own share first if not, and waits in slave_draw_end
+bool slave_draw_done(void);
+
+// From inside a job: the depth bias of what the CPU running the job draws next (jo_3d_set_depth_bias)
+void slave_draw_set_depth_bias_here(int bias);
 
 // From inside a job: the same, moved to (x, y, z) and turned by `turn` about z first (in its own
 // space), with the matrix of the CPU running the job (jo_3d_slave_* on the slave)

@@ -127,6 +127,7 @@ Each character is a real part of the Saturn.
 | **The main CPU** (enemy, then friend) | The first SH-2, which did all the work | Runs the machine and hunts you at first. Towards the end it turns, and helps you out |
 | **The players who were here** | Old save files in the backup RAM, years since anyone played them | Faint traces of the people who once played this console |
 | **Zhou Xuefeng** (the martial artist) | A state kept in an old save, replaying for ever | A lone figure in Backup RAM, practising his forms in the rain under one light: our homage to the game that was meant for the Saturn (below). He fights you to stay remembered; beaten, his memory goes with you |
+| **Jamie Rook** (the lost game's hero) | The hero of a game kept in an old save | A young punk in York, in *York*, a British game that never came out; Shh plays him inside the save (SCRUFF, below) |
 | **The watchdog drones** | The Watchdog's copies, out in Work RAM | They ride the towers' faces between memory slots, sweeping a scan across one floor; seen too long, you're reset to your last checkpoint (WORK_RAM.md) |
 | **Bit** (the helper) | A single bit: yes or no, nothing in between | A companion you switch on at the CD block's panel. It says "yes" or "no" about what you're touching, always truthfully, but in its own time and with a stutter: help, and some comedy (CD_BLOCK.md) |
 
@@ -296,6 +297,60 @@ Our own version, nothing of theirs (below, "Keeping clear"):
   cuffs, loose trousers), the form by inverse kinematics; played by jo's own skeleton, lit by one
   lamp. 30 fps for now.
 
+#### The lost game: SCRUFF (the user, 2026-12-08; may change after the prototype)
+
+The fight is designed in its own doc, "SCRUFF — a dirty 3D brawler"
+(https://claude.ai/artifact/MHAqcvmqGQ9TZ2czErAFGC). SCRUFF is only its working name: the game is
+still Circuit Breaker. In short:
+
+- **A lost game's save.** Among the old saves, one is still lit: *York*, a British game made
+  for the Saturn that never came out, named after the city it's set in, last saved in 1997 at
+  Micklegate Bar. Shh steps in and plays its hero.
+- **The way in.** Zhou's form in the rain as a cutscene, then black and the title, YORK, and
+  under it where the town lies on the disc (its hex addresses, not a date), while the town loads in
+  behind it, slowly (~10 seconds), out from where Jamie stands: wireframe, flat colour, then
+  textures, under a dusk sky, the rain last. He's yours three seconds before it's done: you're
+  walking as the far end still comes in.
+- **The way out.** The red phone box at the bridge's foot (the user, 2026-12-10: "this is how the
+  player will exit the level when not wanting to complete this section"): walk up to its door,
+  A, and Jamie's in it; the town unloads round it in reverse (textures, flat, wireframe, gone)
+  and you're back in Backup RAM's kept state.
+- **York in the mid-1990s**, at dusk in the rain (the user, 2026-12-09: "York is a better english
+  town for this section of the game than totnes, its got the gates, cobblee street, corners for
+  helping performance"). Its way laid out from OpenStreetMap, its heights from the EU-DEM. You walk
+  the hero, **Jamie Rook**, a young punk, in third person from Ouse Bridge (the Minster's west
+  front floodlit upstream at the river's bend, Clifford's Tower on its mound downstream), up off
+  its foot, past the steps down to Queen's Staith, and up Micklegate, with things to do on the way,
+  fighting four locals, then Zhou under Micklegate Bar. The street doglegs through small squares
+  (right off the bridge, then left, and left again, as Micklegate bends), so you never see far up
+  it: each straight ends at a house front, where the next fight waits. Its road's cobbled between
+  kerbs, its pavements flagged, weeds and grime at the shops' feet, drains in the gutters; street
+  lamps lit along it, pools of light under them and the dark between, telephone poles and their
+  wires against the sky. The streets signed as Britain's are: black-on-white name plates on the
+  corner houses (Bridge Street, Micklegate, Skeldergate, North Street, Low Ousegate, Barker Lane),
+  on a lamp post (Spurriergate), low on legs (Nessgate, Queen's Staith); a PEDESTRIAN ZONE sign at
+  Micklegate's foot (no motor vehicles 10.30am-5pm, except loading: lorries supply the shops in
+  the day, never in this game). Across the river the far bank's road marked as the DVLA's: double
+  yellow lines, a puffin crossing at the bridge's end (resting on green, its red man lit), its
+  zigzags and stop lines, a bus stop's box and flag, give way lines at the side streets, Low
+  Ousegate's permit-holders' bays. The hill as Micklegate's: steep up off the bridge, easing to its top by
+  Holy Trinity's tower, then down a little to the Bar, level squares between; up the climbing
+  straights a pavement's raised behind a wall and railings, with steps up onto it. Pitched roofs,
+  slate and pantiles, gables and chimneys; brick, Georgian brick, limestone, render and
+  timber-framed fronts, their upper floors jettied out over the pavement, some windows lit,
+  hanging signs. The Bar's limestone gatehouse floodlit at the street's head, the city walls off
+  either side on their grass banks, and through it Blossom Street.
+- **Walking it** (the user, 2026-12-09): an unhurried walk, L held a jog; R held, Jamie stands
+  and you look round through his eyes. The camera just behind and over him, near level, Jamie in
+  the middle of the picture. Its steps as Shenmue's: onto a flight, the climb takes over, a foot
+  on each tread, square to it, the camera still and side on; forward to go on, let go to stand,
+  back to turn about. The fights seen close and side on, as Tekken's; a grab's lock named first, then GO.
+- **Dirty fights**: headlocks, scruffing, arm hooks, cheap jabs. A grab becomes a button race,
+  each fighter with their own random prompts; two stamina bars (Wind and Grit) instead of health.
+  Jamie fights cleaner after each win, a coming of age; Zhou is fought clean.
+- **Leaving.** The town unloads in reverse, and the save shows complete with today's date (only in
+  the game: never written to the real backup RAM). Shh carries out Zhou's memory and the ghost save.
+
 ### SCSP in detail: the rhythm section (decided)
 
 The user, 2026-11-30: "We will still very much have a rez take rthymn section - this will be epic."
@@ -426,6 +481,9 @@ free; the games' own looks, names, characters, music and courses aren't:
   Not its characters (no likeness of its killer or its hero, their names, faces or clothes), its
   story (no murdered father), its places, music, moves' names or anything from its assets. Our
   artist is our own design, with his own name and look.
+- **Jamie Rook**, the lost game's hero, plays the part *Shenmue*'s hero does, and nothing of him:
+  not his face, clothes, name or story. York's load-in takes *The Matrix Online*'s idea (a world
+  drawn from its outlines), not its green code.
 
 ## Still to decide
 
